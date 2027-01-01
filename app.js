@@ -3,7 +3,8 @@
    Datele stau local (localStorage) și se sincronizează cu contul (sync.js, auth.js). */
 
 const KEY = 'organizator.v1';
-const PX = 1; // pixeli per minut în vizualizarea pe zi
+const PX = 64 / 60; // pixeli per minut în vizualizarea pe zi
+const NB = '\u00a0';   // spațiu care nu se rupe: „1 h 15 min” rămâne pe un rând
 const pad = n => String(n).padStart(2, '0');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
@@ -12,9 +13,10 @@ const $ = (s, el = document) => el.querySelector(s);
 const DAYS = ['Dum', 'Lun', 'Mar', 'Mie', 'Joi', 'Vin', 'Sâm'];
 const DAYS_LONG = ['duminică', 'luni', 'marți', 'miercuri', 'joi', 'vineri', 'sâmbătă'];
 const MONTHS = ['ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie'];
+/* categoria: numele și iconița din ui.js */
 const CATS = {
-  rutina: ['Rutină', '🔁'], sport: ['Sport', '🏋️'], timp: ['Timp în doi', '❤️'], munca: ['Muncă', '💼'],
-  casa: ['Casă', '🏠'], sanatate: ['Sănătate', '💊'], social: ['Social', '🎉'], studiu: ['Studiu', '📚'], altele: ['Altele', '📌'],
+  rutina: ['Rutină', 'repeat'], sport: ['Sport', 'sport'], timp: ['Timp în doi', 'inima'], munca: ['Muncă', 'serv'],
+  casa: ['Casă', 'casa'], sanatate: ['Sănătate', 'puls'], social: ['Social', 'oameni'], studiu: ['Studiu', 'carte'], altele: ['Altele', 'tag'],
 };
 
 /* ---------------- date helpers ---------------- */
@@ -27,13 +29,14 @@ const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMin
 const toMin = t => { const [h, m] = t.split(':').map(Number); return h * 60 + m; };
 const fmtMin = m => `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`;
 const mondayOf = s => addDays(s, -((pd(s).getDay() + 6) % 7));
-const dur = m => m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}` : `${m}m`;
+const dur = m => (m >= 60 ? `${Math.floor(m / 60)}${NB}h${m % 60 ? `${NB}${m % 60}${NB}min` : ''}` : `${m}${NB}min`);
 const longDate = s => { const d = pd(s); return `${DAYS_LONG[d.getDay()]}, ${d.getDate()} ${MONTHS[d.getMonth()]}`; };
 
 /* ---------------- state ---------------- */
 let S;
 S = load();
-const ui = { tab: 'azi', cal: 'zi', date: today(), listTab: 'sarcini', scrolled: false, w: { v: 'zi', date: today(), month: today(), proj: null, type: 'task', pri: false }, an: { p: 'sapt', ref: today(), noWork: false } };
+const ui = { tab: 'azi', cal: 'zi', date: today(), listTab: 'sarcini', scrolled: false, menu: false, back: 'azi', fold: {},
+  w: { v: 'zi', date: today(), month: today(), proj: null, type: 'task', pri: false }, an: { p: 'sapt', ref: today(), noWork: true } };
 
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.version === 1) return migrate(s); } catch (e) { /* ignore */ }
@@ -67,7 +70,7 @@ function seed() {
   const W = o => ({ id: uid(), by: 'a', date: today(), type: 'task', text: '', time: '', pri: false, state: 'open', proj: '', at: ++at, mig: 0, to: '', ...o });
   return {
     version: 1, me: 'a', scope: 'noi', notify: false, dayStart: 6, autoInit: true,
-    people: { a: { name: 'El', color: '#3b82f6' }, b: { name: 'Ea', color: '#ec4899' } },
+    people: { a: { name: 'El', color: '#2F55E0' }, b: { name: 'Ea', color: '#FFC233' } },
     events: [
       E({ title: 'Rutina de dimineață', who: ['a'], time: '07:00', duration: 30, cat: 'rutina', repeat: r('daily'), steps: ['Apă + vitamine', '10 min stretching', 'Planific ziua'] }),
       E({ title: 'Rutina de dimineață', who: ['b'], time: '07:15', duration: 40, cat: 'rutina', repeat: r('daily'), steps: ['Yoga 15 min', 'Jurnal', 'Skincare'] }),
@@ -142,17 +145,18 @@ function occursOn(e, date) {
   return false;
 }
 
+const listRo = a => (a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' și ' + a[a.length - 1]);
 function repeatText(e) {
   const r = e.repeat || {}, iv = +r.interval || 1;
   switch (r.type) {
     case 'daily': return iv === 1 ? 'Zilnic' : `La fiecare ${iv} zile`;
-    case 'weekdays': return 'Luni – Vineri';
+    case 'weekdays': return 'Luni – vineri';
     case 'weekly': {
-      const days = (r.days?.length ? r.days : [pd(e.start).getDay()]).slice().sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7));
-      return (iv === 1 ? 'Săptămânal: ' : `La ${iv} săptămâni: `) + days.map(d => DAYS[d]).join(', ');
+      const days = (r.days?.length ? r.days : [pd(e.start).getDay()]).slice().sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7)), names = listRo(days.map(d => DAYS_LONG[d]));
+      return iv === 1 ? cap(names) : `La ${iv} săptămâni, ${names}`;
     }
     case 'monthly': return (iv === 1 ? 'Lunar' : `La ${iv} luni`) + `, pe ${pd(e.start).getDate()}`;
-    case 'yearly': return `Anual, ${pd(e.start).getDate()} ${MONTHS[pd(e.start).getMonth()]}`;
+    case 'yearly': return (iv === 1 ? 'Anual' : `La ${iv} ani`) + `, ${pd(e.start).getDate()} ${MONTHS[pd(e.start).getMonth()]}`;
     default: return 'O singură dată';
   }
 }
@@ -210,11 +214,10 @@ function checkState(e, d, p) {
   return by.length === e.who.length ? 'on' : by.length ? 'half' : '';
 }
 function checkBtn(e, d, p = checkFor(e)) {
-  if (d > today()) return '<span class="check-ph"></span>';
+  if (d > today()) return '';
   const st = checkState(e, d, p), by = doneBy(e, d);
-  const txt = st === 'on' ? '✓' : st === 'half' ? esc((pname(by[0]).trim()[0] || '').toUpperCase()) : '';
-  const lbl = st === 'half' ? `Doar ${pname(by[0])} a bifat` : st ? 'Făcut — atinge ca să debifezi' : 'Bifează ca făcut';
-  return `<button class="check ${st}" data-act="done" data-id="${e.id}" data-date="${d}" data-p="${p}" aria-pressed="${st === 'on'}" aria-label="${esc(lbl)}" title="${esc(lbl)}">${txt}</button>`;
+  const lbl = st === 'half' ? `doar ${pname(by[0])} a bifat` : st ? 'făcut' : 'nebifat';
+  return `<button class="check ${st}" data-act="done" data-id="${e.id}" data-date="${d}" data-p="${p}" aria-pressed="${st === 'half' ? 'mixed' : st === 'on'}" aria-label="Bifează ${esc(e.title)}: ${esc(lbl)}"><i>${st === 'half' ? esc(ini(by[0])) : ic('check', 17, 2.6)}</i></button>`;
 }
 
 function streak(e) {
@@ -228,571 +231,47 @@ function streak(e) {
 }
 
 /* ---------------- small render helpers ---------------- */
-const color = e => (e.who.length === 2 ? 'var(--shared)' : `var(--${e.who[0]})`);
-const icon = e => CATS[e.cat]?.[1] || '📌';
-const avatar = p => `<span class="avatar" style="--c:var(--${p})">${esc(pname(p).trim()[0] || '?').toUpperCase()}</span>`;
-const avatars = who => `<span class="avatars">${who.map(avatar).join('')}</span>`;
 const timeRange = i => (i.s == null ? 'Toată ziua' : `${fmtMin(i.s)} – ${fmtMin(i.end)}`);
-
-function itemRow(i, { checkable = true, showSteps = true } = {}) {
-  const e = i.e, done = checkState(e, i.date, checkFor(e)) === 'on';
-  const sd = e.stepsDone[i.date] || [];
-  const steps = showSteps && e.steps.length ? `<div class="steps">${e.steps.map((st, k) =>
-    `<button class="step ${sd.includes(k) ? 'on' : ''}" data-act="step" data-id="${e.id}" data-date="${i.date}" data-i="${k}">${esc(st)}</button>`).join('')}</div>` : '';
-  return `<div class="row ${done ? 'done' : ''}" style="--c:${color(e)}">
-    <div class="bar"></div>
-    <div class="time">${i.s == null ? '·' : fmtMin(i.s)}</div>
-    <div class="body" data-act="open" data-id="${e.id}" data-date="${i.date}">
-      <div class="ttl">${icon(e)} ${esc(e.title)}</div>
-      <div class="sub">${i.s == null ? 'Toată ziua' : dur(+e.duration)}${i.shared ? ' · <b style="color:var(--shared)">❤ împreună</b>' : ''}${e.repeat.type !== 'none' ? ' · 🔁' : ''}${e.auto ? ' · ⚡' : ''}</div>
-      ${steps}
-    </div>
-    ${avatars(e.who)}
-    ${checkable ? checkBtn(e, i.date) : ''}
-  </div>`;
-}
-
-/* ---------------- views ---------------- */
-function viewAzi() {
-  const d = today(), now = nowMin();
-  const all = dayItems(d, 'noi');
-  const nowCard = p => {
-    const mine = all.filter(i => i.e.who.includes(p) && i.s != null);
-    const cur = mine.find(i => i.s <= now && now < i.end);
-    const nxt = mine.find(i => i.s > now);
-    return `<div class="now-card" style="--c:var(--${p})">
-      <div class="who">${avatar(p)} ${esc(pname(p))}${p === me() ? ' <span class="muted small">(tu)</span>' : ''}</div>
-      <div class="now-main">${cur ? `${icon(cur.e)} ${esc(cur.e.title)} <span class="muted small">până la ${fmtMin(cur.end)}</span>${cur.shared ? ' <span class="tag">❤</span>' : ''}` : '<span class="muted">Liber acum</span>'}</div>
-      ${nxt ? `<div class="muted small">Urmează ${fmtMin(nxt.s)} · ${esc(nxt.e.title)}</div>` : '<div class="muted small">Nimic mai târziu azi</div>'}
-    </div>`;
-  };
-
-  const agenda = dayItems(d);
-  const together = all.filter(i => i.shared);
-  const slots = freeSlots(d);
-
-  // statistici săptămână
-  const mon = mondayOf(d);
-  let sharedMin = 0, sharedCount = 0, myDue = 0, myDone = 0;
-  for (let k = 0; k < 7; k++) {
-    const day = addDays(mon, k);
-    if (day > d) break;
-    dayItems(day, 'noi').forEach(i => {
-      if (i.shared && doneBy(i.e, day).length === 2) { sharedCount++; sharedMin += i.s == null ? 0 : +i.e.duration; }
-      if (i.e.who.includes(me()) && i.e.repeat.type !== 'none') { myDue++; if (doneMine(i.e, day)) myDone++; }
-    });
-  }
-  const tasks = S.tasks.filter(t => !t.done && (t.who === me() || t.who === 'both') && (!t.due || t.due <= addDays(d, 2)));
-
-  return `
-    <div class="muted cap" style="margin:-4px 0 10px">${longDate(d)}</div>
-    <div class="grid2">${nowCard(me())}${nowCard(other())}</div>
-    <div class="cols">
-      <div>
-        <div class="card">
-          <h2>❤️ Împreună azi <span class="count">${together.length} momente</span></h2>
-          ${together.length ? together.map(i => itemRow(i, { showSteps: false })).join('') : '<div class="empty">Niciun moment comun azi. Uitați-vă mai jos când sunteți liberi amândoi.</div>'}
-        </div>
-        <div class="card">
-          <h2>🟢 Liberi amândoi <span class="count">≥ 30 min</span></h2>
-          ${slots.length ? slots.map(([s, e]) => `<div class="free"><span class="t">${fmtMin(s)} – ${fmtMin(e)}</span><span class="muted small">${dur(e - s)}</span>
-            <button data-act="new" data-date="${d}" data-time="${fmtMin(s)}" data-shared="1">+ Plănuiește</button></div>`).join('')
-            : '<div class="empty">Nu mai aveți niciun interval liber comun azi.</div>'}
-        </div>
-        <div class="card">
-          <h2>📊 Săptămâna asta</h2>
-          <div class="stats">
-            <div class="stat" style="--c:var(--shared)"><b>${sharedCount}</b><span>momente împreună bifate</span></div>
-            <div class="stat" style="--c:var(--shared)"><b>${Math.round(sharedMin / 60)}h</b><span>timp împreună bifat</span></div>
-            <div class="stat" style="--c:var(--${me()})"><b>${myDue ? Math.round(myDone / myDue * 100) : 0}%</b><span>rutine bifate</span></div>
-          </div>
-        </div>
-      </div>
-      <div>
-        <div class="card">
-          <h2>📋 ${S.scope === 'eu' ? 'Programul meu' : S.scope === 'comune' ? 'Doar comune' : 'Programul nostru'} azi <span class="count">${agenda.length}</span></h2>
-          ${agenda.length ? agenda.map(i => itemRow(i)).join('') : '<div class="empty">Zi liberă 🎉</div>'}
-        </div>
-        ${wAziCard()}
-        <div class="card">
-          <h2>✅ Sarcini apropiate <button class="iconbtn small" data-act="tab" data-v="liste">Toate</button></h2>
-          ${tasks.length ? tasks.map(taskRow).join('') : '<div class="empty">Nimic urgent.</div>'}
-        </div>
-      </div>
-    </div>`;
-}
-
-function viewCal() {
-  const seg = `<div class="seg" style="margin:0 0 12px">${[['zi', 'Zi'], ['sapt', 'Săptămână'], ['luna', 'Lună']].map(([v, l]) =>
-    `<button class="${ui.cal === v ? 'on' : ''}" data-act="calmode" data-v="${v}">${l}</button>`).join('')}</div>`;
-  return seg + (ui.cal === 'zi' ? viewDay() : ui.cal === 'sapt' ? viewWeek() : viewMonth());
-}
-
-function layoutLane(items) {
-  const out = []; let cluster = [], clusterEnd = -1;
-  const flush = () => {
-    const cols = [];
-    cluster.forEach(it => {
-      let c = cols.findIndex(end => end <= it.s);
-      if (c < 0) { c = cols.length; cols.push(0); }
-      cols[c] = it.end; it.col = c;
-    });
-    cluster.forEach(it => { it.ncol = cols.length; });
-    out.push(...cluster); cluster = [];
-  };
-  items.forEach(it => { if (cluster.length && it.s >= clusterEnd) { flush(); clusterEnd = -1; } cluster.push(it); clusterEnd = Math.max(clusterEnd, it.end); });
-  if (cluster.length) flush();
-  return out;
-}
-
-function viewDay() {
-  const d = ui.date, items = dayItems(d);
-  const timed = items.filter(i => i.s != null), allDay = items.filter(i => i.s == null);
-  const startH = Math.min(S.dayStart, ...timed.map(i => Math.floor(i.s / 60)));
-  const endH = 24, top = startH * 60;
-  const lanes = S.scope === 'noi' ? [me(), other()] : [S.scope === 'comune' ? 'shared' : me()];
-  const showSlots = S.scope !== 'eu';
-  const slots = showSlots ? freeSlots(d) : [];
-
-  const laneHtml = (p, idx) => {
-    const list = layoutLane(timed.filter(i => p === 'shared' || i.e.who.includes(p)).map(i => ({ ...i })));
-    const blocks = list.map(i => {
-      const h = Math.max((i.end - i.s) * PX, 24), w = 100 / i.ncol;
-      const side = S.scope === 'noi' && i.shared ? (idx === 0 ? 'la' : 'lb') : '';
-      const cp = p === 'shared' ? 'all' : p, ck = d <= today();
-      return `<div class="blk ${i.shared ? 'shared' : ''} ${side} ${checkState(i.e, d, cp) === 'on' ? 'done' : ''} ${ck ? 'has-ck' : ''}" style="--c:${color(i.e)};top:${(i.s - top) * PX}px;height:${h}px;left:${i.col * w}%;width:${w}%"
-        data-act="open" data-id="${i.e.id}" data-date="${d}">
-        <div><b>${icon(i.e)} ${esc(i.e.title)}</b>${h >= 38 ? `<span class="muted">${fmtMin(i.s)}–${fmtMin(i.end)}${i.shared && side !== 'lb' ? ' · ❤' : ''}</span>` : ''}</div>${ck ? checkBtn(i.e, d, cp) : ''}</div>`;
-    }).join('');
-    return `<div class="lane" data-act="lanetap" data-p="${p}" data-top="${top}">${blocks}</div>`;
-  };
-
-  const hours = Array.from({ length: endH - startH }, (_, k) => `<span style="top:${k * 60 * PX}px">${k ? pad(startH + k) + ':00' : ''}</span>`).join('');
-  const slotHtml = slots.map(([s, e]) => `<div class="slot" style="top:${(s - top) * PX}px;height:${(e - s) * PX}px"><span>liberi amândoi</span></div>`).join('');
-  const nowLine = d === today() && nowMin() >= top ? `<div class="nowline" style="top:${(nowMin() - top) * PX}px"></div>` : '';
-  const heads = lanes.length > 1 ? `<div class="lane-heads" style="grid-template-columns:repeat(${lanes.length},1fr)">${lanes.map(p => `<div>${avatar(p)} ${esc(pname(p))}</div>`).join('')}</div>` : '';
-  const sharedCount = items.filter(i => i.shared).length;
-
-  return `
-    ${S.scope !== 'eu' ? `<div class="muted small" style="margin-bottom:8px">❤ ${sharedCount} momente împreună · 🟢 ${slots.length} intervale libere comune · atinge o zonă goală ca să adaugi</div>` : '<div class="muted small" style="margin-bottom:8px">Doar programul tău (inclusiv activitățile comune). Atinge o zonă goală ca să adaugi.</div>'}
-    ${allDay.length ? `<div class="allday">${allDay.map(i => `<button class="chip" style="--c:${color(i.e)}" data-act="open" data-id="${i.e.id}" data-date="${d}">${icon(i.e)} ${esc(i.e.title)}</button>`).join('')}</div>` : ''}
-    ${heads}
-    <div class="tl" id="tl" style="height:${(endH - startH) * 60 * PX}px">
-      <div class="tl-hours">${hours}</div>
-      <div class="tl-lanes" style="grid-template-columns:repeat(${lanes.length},1fr)">
-        <div style="position:absolute;inset:0;pointer-events:none">${slotHtml}</div>
-        ${lanes.map(laneHtml).join('')}
-      </div>
-      ${nowLine}
-    </div>`;
-}
-
-function viewWeek() {
-  const mon = mondayOf(ui.date), t = today();
-  return `<div class="week">${Array.from({ length: 7 }, (_, k) => {
-    const d = addDays(mon, k), items = dayItems(d), sh = items.filter(i => i.shared).length;
-    return `<div class="card">
-      <div class="dayhead ${d === t ? 'today' : ''}" data-act="pickday" data-date="${d}">
-        <span class="d">${DAYS[pd(d).getDay()]} ${pd(d).getDate()}</span>
-        ${sh ? `<span class="tag">❤ ${sh}</span>` : ''}
-      </div>
-      ${items.length ? items.map(i => itemRow(i, { showSteps: false })).join('') : '<div class="empty">Liber</div>'}
-    </div>`;
-  }).join('')}</div>`;
-}
-
-function viewMonth() {
-  const base = pd(ui.date), first = ds(new Date(base.getFullYear(), base.getMonth(), 1));
-  const start = mondayOf(first), t = today();
-  let cells = '';
-  for (let k = 0; k < 42; k++) {
-    const d = addDays(start, k), dd = pd(d);
-    if (k === 35 && dd.getMonth() !== base.getMonth()) break;
-    const items = dayItems(d), sh = items.filter(i => i.shared).length;
-    cells += `<div class="mcell ${dd.getMonth() !== base.getMonth() ? 'out' : ''} ${d === t ? 'today' : ''}" data-act="pickday" data-date="${d}">
-      <span class="n">${dd.getDate()}</span>
-      <div class="dots">${items.slice(0, 8).map(i => `<i class="dot" style="--c:${color(i.e)}"></i>`).join('')}</div>
-      ${items.slice(0, 4).map(i => { const ok = checkState(i.e, d, checkFor(i.e)) === 'on';
-        return `<span class="mt ${ok ? 'ok' : ''}" style="--c:${color(i.e)}">${ok ? '✓ ' : ''}${i.s == null ? '' : fmtMin(i.s) + ' '}${esc(i.e.title)}</span>`; }).join('')}
-      ${sh ? `<span class="heart">❤ ${sh}</span>` : ''}
-    </div>`;
-  }
-  return `<div class="month">${[1, 2, 3, 4, 5, 6, 0].map(w => `<div class="wd">${DAYS[w]}</div>`).join('')}${cells}</div>
-    <div class="muted small" style="margin-top:10px">
-      <span class="dot" style="--c:var(--${me()});display:inline-block"></span> ${esc(pname(me()))} &nbsp;
-      <span class="dot" style="--c:var(--${other()});display:inline-block"></span> ${esc(pname(other()))} &nbsp;
-      <span class="dot" style="--c:var(--shared);display:inline-block"></span> Împreună
-    </div>`;
-}
-
-function viewRutine() {
-  const rec = S.events.filter(e => e.repeat.type !== 'none' && inScope(e));
-  const groups = [
-    ['❤️ Comune', rec.filter(e => e.who.length === 2)],
-    [`${esc(pname(me()))} (tu)`, rec.filter(e => e.who.length === 1 && e.who[0] === me())],
-    [esc(pname(other())), rec.filter(e => e.who.length === 1 && e.who[0] === other())],
-  ].filter(g => g[1].length);
-  const mon = mondayOf(today()), t = today();
-  const routineRow = e => {
-    const st = streak(e), occToday = occursOn(e, t);
-    const dots = Array.from({ length: 7 }, (_, k) => {
-      const d = addDays(mon, k), sch = occursOn(e, d), cs = sch ? checkState(e, d, checkFor(e)) : '';
-      return `<i class="${sch ? 'sch' : ''} ${cs === 'on' ? 'ok' : cs === 'half' ? 'half' : ''}" style="--c:${color(e)}">${DAYS[pd(d).getDay()][0]}</i>`;
-    }).join('');
-    return `<div class="rout" style="--c:${color(e)}">
-      <div class="ic">${icon(e)}</div>
-      <div class="body" style="flex:1;min-width:0;cursor:pointer" data-act="open" data-id="${e.id}" data-date="${occToday ? t : nextOcc(e)}">
-        <div style="font-weight:600">${esc(e.title)} ${avatars(e.who)}</div>
-        <div class="muted small">${repeatText(e)}${e.allDay ? '' : ' · ' + e.time}${e.steps.length ? ` · ${e.steps.length} pași` : ''}</div>
-        <div class="weekdots">${dots}</div>
-      </div>
-      ${st ? `<span class="streak">🔥 ${st}</span>` : ''}
-      ${occToday ? checkBtn(e, t) : '<span class="muted small">nu azi</span>'}
-    </div>`;
-  };
-  return `
-    <div class="hint" style="margin-bottom:12px">Tot ce se repetă: rutine, sală, muncă, facturi. Bifează zilnic și urmărește seria 🔥. Pătratele arată săptămâna curentă.</div>
-    <button class="btn" style="width:100%;margin-bottom:12px" data-act="new" data-routine="1">+ Rutină nouă</button>
-    ${groups.length ? groups.map(([h, list]) => `<div class="card"><h2>${h} <span class="count">${list.length}</span></h2>${list.map(routineRow).join('')}</div>`).join('')
-      : '<div class="card empty">Nicio rutină în filtrul ăsta.</div>'}`;
-}
-
-function nextOcc(e) {
-  let d = today();
-  for (let k = 0; k < 400; k++, d = addDays(d, 1)) if (occursOn(e, d)) return d;
-  return e.start;
-}
-
-function taskRow(t) {
-  const c = t.who === 'both' ? 'var(--shared)' : `var(--${t.who})`;
-  const lbl = t.who === 'both' ? 'Amândoi' : pname(t.who);
-  const overdue = t.due && t.due < today() && !t.done;
-  return `<div class="row ${t.done ? 'done' : ''}" style="--c:${c}">
-    <button class="check ${t.done ? 'on' : ''}" data-act="task-done" data-id="${t.id}">${t.done ? '✓' : ''}</button>
-    <div class="body"><div class="ttl">${esc(t.text)}</div>
-      ${t.due ? `<div class="sub" style="${overdue ? 'color:var(--danger)' : ''}">📅 ${t.due === today() ? 'azi' : longDate(t.due)}${overdue ? ' · întârziat' : ''}</div>` : ''}</div>
-    <button class="whochip" style="--c:${c}" data-act="task-who" data-id="${t.id}" title="Schimbă cine se ocupă">${esc(lbl)}</button>
-    <button class="x" data-act="task-del" data-id="${t.id}" aria-label="Șterge">×</button>
-  </div>`;
-}
-
-function viewListe() {
-  const seg = `<div class="seg" style="margin:0 0 12px">${[['sarcini', '✅ Sarcini'], ['cumparaturi', '🛒 Cumpărături']].map(([v, l]) =>
-    `<button class="${ui.listTab === v ? 'on' : ''}" data-act="listtab" data-v="${v}">${l}</button>`).join('')}</div>`;
-  if (ui.listTab === 'sarcini') {
-    const vis = S.tasks.filter(t => S.scope === 'eu' ? (t.who === me() || t.who === 'both') : S.scope === 'comune' ? t.who === 'both' : true);
-    const open = vis.filter(t => !t.done).sort((a, b) => (a.due || '9') .localeCompare(b.due || '9'));
-    const done = vis.filter(t => t.done);
-    return seg + `<div class="card">
-      <form class="addrow" data-form="task"><input type="text" name="text" placeholder="Sarcină nouă…" autocomplete="off">
-        <input type="date" name="due" style="max-width:150px"><button>Adaugă</button></form>
-      <div class="hint" style="margin-bottom:6px">Atinge eticheta cu numele ca să schimbi cine se ocupă (tu / ea / amândoi).</div>
-      ${open.length ? open.map(taskRow).join('') : '<div class="empty">Nicio sarcină deschisă 🎉</div>'}
-    </div>
-    ${done.length ? `<div class="card"><h2>Terminate <button class="iconbtn small" data-act="task-clear">Șterge terminatele</button></h2>${done.map(taskRow).join('')}</div>` : ''}`;
-  }
-  const items = S.shop.slice().sort((a, b) => a.done - b.done);
-  return seg + `<div class="card">
-    <form class="addrow" data-form="shop"><input type="text" name="text" placeholder="Ce trebuie cumpărat…" autocomplete="off"><button>Adaugă</button></form>
-    ${items.length ? items.map(s => `<div class="row ${s.done ? 'done' : ''}" style="--c:var(--${s.by})">
-      <button class="check ${s.done ? 'on' : ''}" data-act="shop-done" data-id="${s.id}">${s.done ? '✓' : ''}</button>
-      <div class="body"><div class="ttl">${esc(s.text)}</div></div>${avatar(s.by)}
-      <button class="x" data-act="shop-del" data-id="${s.id}">×</button></div>`).join('') : '<div class="empty">Lista e goală.</div>'}
-    ${S.shop.some(s => s.done) ? '<button class="btn ghost" style="margin-top:10px;width:100%" data-act="shop-clear">Șterge produsele bifate</button>' : ''}
-  </div>`;
-}
-
-function viewSetari() {
-  const person = p => `<div class="field"><div class="lab">Persoana ${p === 'a' ? '1' : '2'}</div>
-    <div class="inline"><input type="text" value="${esc(S.people[p].name)}" data-change="name" data-p="${p}">
-    <input type="color" value="${S.people[p].color}" data-change="color" data-p="${p}" style="max-width:56px;height:42px;padding:2px"></div></div>`;
-  return `
-    ${typeof installCard === 'function' ? installCard() : ''}
-    ${accountCard()}
-    <div class="card"><h2>👫 Noi doi</h2>${person('a')}${person('b')}
-      <div class="hint">În contul ăsta ești <b>${esc(pname(me()))}</b>: „Doar eu” arată programul tău.</div>
-    </div>
-    <div class="card"><h2>⏰ Preferințe</h2>
-      <div class="toggle"><span>Ziua începe la</span><select data-change="dayStart" style="max-width:110px">${[4, 5, 6, 7, 8].map(h => `<option ${S.dayStart === h ? 'selected' : ''} value="${h}">${pad(h)}:00</option>`).join('')}</select></div>
-      <div class="toggle"><span>Notificări (cât timp aplicația e deschisă)</span><button class="btn ${S.notify ? '' : 'ghost'}" data-act="notify">${S.notify ? 'Pornite' : 'Pornește'}</button></div>
-    </div>
-    <div class="card"><h2>📤 Date</h2>
-      <div class="hint" style="margin-bottom:10px">Exportă în calendarul telefonului (Google / Apple) un fișier .ics cu filtrul curent, sau fă backup complet.</div>
-      <div class="actions" style="margin-top:0">
-        <button class="btn ghost" data-act="ics">📅 Export .ics</button>
-        <button class="btn ghost" data-act="export">💾 Backup</button>
-        <button class="btn ghost" data-act="import">📥 Restaurează</button>
-      </div>
-      <div class="actions">
-        <button class="btn danger" data-act="wipe">🧹 Începe de la zero</button>
-        <button class="btn ghost" data-act="reset">Pune datele demo</button>
-      </div>
-      <div class="hint" style="margin-top:6px">„Începe de la zero” șterge activitățile, sarcinile și cumpărăturile${SS.partner ? ' — și pentru ' + esc(pname(other())) + ', pentru că planificatorul e comun' : ''}.</div>
-    </div>`;
-}
-
-/* ---------------- analytics ---------------- */
-const gName = g => (g === 'shared' ? 'Împreună' : pname(g));
-const gColor = g => (g === 'shared' ? 'var(--shared)' : `var(--${g})`);
-const hrs = m => { const h = m / 60; return (h >= 10 || h === 0 ? Math.round(h) : String(Math.round(h * 10) / 10).replace('.', ',')) + 'h'; };
-const capFirst = s => s.charAt(0).toUpperCase() + s.slice(1);
-const niceMax = v => { if (v <= 0) return 1; const p = 10 ** Math.floor(Math.log10(v)); for (const f of [1, 2, 2.5, 5, 10]) if (f * p >= v) return f * p; return 10 * p; };
-const seriesFor = () => (S.scope === 'comune' ? ['shared'] : S.scope === 'eu' ? [me(), 'shared'] : [me(), other(), 'shared']);
-
-function periodRange(p, ref) {
-  if (p === 'sapt') { const m = mondayOf(ref); return [m, addDays(m, 6)]; }
-  if (p === 'luna') { const d = pd(ref); return [ds(new Date(d.getFullYear(), d.getMonth(), 1)), ds(new Date(d.getFullYear(), d.getMonth() + 1, 0))]; }
-  if (p === 'an') { const y = pd(ref).getFullYear(); return [`${y}-01-01`, `${y}-12-31`]; }
-  return [addDays(ref, -29), ref];
-}
-function shiftRef(p, ref, n) {
-  const d = pd(ref);
-  if (p === 'sapt') return addDays(ref, 7 * n);
-  if (p === 'luna') return ds(new Date(d.getFullYear(), d.getMonth() + n, 1));
-  if (p === 'an') return ds(new Date(d.getFullYear() + n, 0, 1));
-  return addDays(ref, 30 * n);
-}
-
-function analyze(from, to) {
-  const zero = () => ({ a: 0, b: 0, shared: 0 });
-  /* intră în statistici DOAR ce e bifat ca făcut; viitorul nu contează */
-  const R = { tot: zero(), plan: zero(), count: 0, due: 0, done: 0, missed: 0, cats: {}, wd: Array.from({ length: 7 }, zero),
-    hours: { a: Array(24).fill(0), b: Array(24).fill(0), shared: Array(24).fill(0) }, acts: {} };
-  const t = today(), series = seriesFor(), end = to < t ? to : t;
-  for (let d = from; d <= end; d = addDays(d, 1)) {
-    const wd = (pd(d).getDay() + 6) % 7;
-    dayItems(d).forEach(i => {
-      if (ui.an.noWork && i.e.cat === 'munca') return;
-      // azi: ce n-a trecut încă și nu e bifat nu se numără nici ca planificat, nici ca ratat
-      if (d === t && !doneBy(i.e, d).length && (i.s == null || i.end > nowMin())) return;
-      const gp = i.shared ? 'shared' : i.e.who[0];           // cum era planificat
-      const m = i.s == null ? 0 : +i.e.duration;
-      const rel = S.scope === 'eu' ? [me()] : i.e.who;        // cine contează în filtrul curent
-      const all = doneBy(i.e, d), by = all.filter(p => rel.includes(p));
-      R.plan[gp] += m; R.due += rel.length; R.done += by.length;
-      const a = (R.acts[i.e.title.trim().toLowerCase() + '|' + gp] ||= { title: i.e.title, g: gp, cat: i.e.cat, due: 0, full: 0, part: 0, min: 0 });
-      a.due++;
-      if (!by.length) { R.missed++; return; }
-      if (by.length === rel.length) a.full++; else a.part++;
-      const g = all.length === 2 ? 'shared' : all[0];        // cum s-a întâmplat de fapt
-      if (!series.includes(g)) return;
-      a.min += m;
-      R.tot[g] += m; R.count++;
-      const c = (R.cats[i.e.cat] ||= { ...zero(), n: 0 }); c[g] += m; c.n++;
-      R.wd[wd][g] += m;
-      if (i.s != null) {
-        for (let h = Math.floor(i.s / 60); h < 24 && h * 60 < i.end; h++) {
-          const ov = Math.min(i.end, (h + 1) * 60) - Math.max(i.s, h * 60);
-          if (ov > 0) R.hours[g][h] += ov;
-        }
-      }
-    });
-  }
-  return R;
-}
-
-const tableView = (head, rows) => `<details class="tview"><summary>Vezi ca tabel</summary><div class="tscroll"><table class="t">
-  <thead><tr>${head.map((h, k) => `<th class="${k ? 'n' : ''}">${h}</th>`).join('')}</tr></thead>
-  <tbody>${rows.map(r => `<tr>${r.map((c, k) => `<td class="${k ? 'n' : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
-
-function viewAnaliza() {
-  const p = ui.an.p, [from, to] = periodRange(p, ui.an.ref);
-  const R = analyze(from, to);
-  const [pf, pt] = periodRange(p, shiftRef(p, ui.an.ref, -1)), P = analyze(pf, pt);
-  const series = seriesFor();
-  const sum = o => series.reduce((s, g) => s + o[g], 0);
-  const total = sum(R.tot), ptotal = sum(P.tot), planTotal = sum(R.plan);
-  const short = s => `${pd(s).getDate()} ${MONTHS[pd(s).getMonth()].slice(0, 3)}`;
-  const lbl = p === 'luna' ? `${capFirst(MONTHS[pd(from).getMonth()])} ${pd(from).getFullYear()}` : p === 'an' ? String(pd(from).getFullYear()) : `${short(from)} – ${short(to)}`;
-  const isNow = from <= today() && today() <= to;
-  const delta = (cur, prev, fmt) => {
-    if (!cur && !prev) return '<span class="delta">&nbsp;</span>';
-    if (!prev) return '<span class="delta">fără date în perioada anterioară</span>';
-    const d = cur - prev;
-    return `<span class="delta">${d > 0 ? '▲ +' : d < 0 ? '▼ −' : '= '}${fmt(Math.abs(d))} față de perioada anterioară</span>`;
-  };
-  const legend = series.length > 1 ? `<div class="legend">${series.map(g => `<span><i style="background:${gColor(g)}"></i>${esc(gName(g))}</span>`).join('')}</div>` : '';
-
-  /* filtre */
-  const filters = `<div class="an-filters">
-    <div class="seg">${[['sapt', 'Săptămână'], ['luna', 'Lună'], ['30', '30 zile'], ['an', 'An']].map(([v, l]) =>
-      `<button class="${p === v ? 'on' : ''}" data-act="anp" data-v="${v}">${l}</button>`).join('')}</div>
-    <div class="datenav"><button class="iconbtn" data-act="annav" data-v="-1">‹</button><span class="lbl">${lbl}</span>
-      <button class="iconbtn" data-act="annav" data-v="0" ${isNow ? 'disabled style="opacity:.4"' : ''}>Acum</button><button class="iconbtn" data-act="annav" data-v="1">›</button></div>
-    <div class="chips"><label><input type="checkbox" data-change="nowork" ${ui.an.noWork ? 'checked' : ''}><span>💼 Ascunde munca</span></label></div>
-  </div>`;
-
-  /* KPI */
-  const rate = R.due ? Math.round(R.done / R.due * 100) : null, prate = P.due ? Math.round(P.done / P.due * 100) : null;
-  const kpis = `<div class="kpis">
-    <div class="kpi"><div class="l">Timp făcut</div><div class="v">${hrs(total)}</div><span class="delta">din ${hrs(planTotal)} planificate${isNow ? ' până acum' : ''}</span>${delta(total, ptotal, hrs)}</div>
-    <div class="kpi"><div class="l">Timp împreună</div><div class="v">${hrs(R.tot.shared)}</div><span class="delta">din ${hrs(R.plan.shared)} planificate</span>${delta(R.tot.shared, P.tot.shared, hrs)}</div>
-    <div class="kpi"><div class="l">Activități făcute</div><div class="v">${R.count}</div>${R.missed ? `<span class="delta">${R.missed} ratate / nebifate</span>` : ''}${delta(R.count, P.count, String)}</div>
-    <div class="kpi"><div class="l">Cât ați bifat</div><div class="v">${rate == null ? '–' : rate + '%'}</div>
-      ${rate == null ? '<span class="delta">nimic programat până acum</span>' : `<span class="delta">${R.done} din ${R.due} bifate${prate != null ? ` · înainte ${prate}%` : ''}</span>`}</div>
-  </div>`;
-
-  /* împărțirea timpului */
-  const split = series.length > 1 && total ? `<div class="card"><h2>⏱ Cum se împarte timpul</h2>
-    <div class="segbar" role="img" aria-label="${series.map(g => `${esc(gName(g))} ${Math.round(R.tot[g] / total * 100)}%`).join(', ')}">
-      ${series.filter(g => R.tot[g] > 0).map(g => { const sh = R.tot[g] / total * 100;
-        return `<div class="sb-part" tabindex="0" style="flex:${R.tot[g]} 1 0;background:${gColor(g)}" data-tip-v="${hrs(R.tot[g])} · ${Math.round(sh)}%" data-tip-l="${esc(gName(g))}">${sh >= 14 ? `<span>${Math.round(sh)}%</span>` : ''}</div>`; }).join('')}
-    </div>${legend}
-    <div class="hint">${S.scope === 'noi' ? `Fiecare activitate e numărată o dată. ${esc(pname(me()))}: ${hrs(R.tot[me()] + R.tot.shared)} în total, ${esc(pname(other()))}: ${hrs(R.tot[other()] + R.tot.shared)} (cu tot cu timpul comun).` : ''}</div>
-  </div>` : '';
-
-  /* categorii */
-  const cats = Object.entries(R.cats).map(([k, v]) => ({ k, v, t: sum(v) })).filter(c => c.t > 0).sort((x, y) => y.t - x.t);
-  const maxC = Math.max(1, ...cats.map(c => c.t));
-  const catCard = `<div class="card"><h2>🏷 Ore pe categorii <span class="count">${cats.length}</span></h2>${legend}
-    ${cats.length ? cats.map(c => `<div class="hb-row"><div class="hb-lbl">${CATS[c.k]?.[1] || '📌'} ${CATS[c.k]?.[0] || c.k}</div>
-      <div class="hb-track"><div class="hb-bar" style="width:calc((100% - 52px) * ${(c.t / maxC).toFixed(4)})">
-        ${series.filter(g => c.v[g] > 0).map(g => `<div class="hb-seg" tabindex="0" style="flex:${c.v[g]} 1 0;background:${gColor(g)}" data-tip-v="${dur(c.v[g])}" data-tip-l="${CATS[c.k]?.[0]} · ${esc(gName(g))}"></div>`).join('')}
-      </div><span class="hb-val">${hrs(c.t)}</span></div></div>`).join('') : '<div class="empty">Nimic bifat în perioada asta.</div>'}
-    ${cats.length ? tableView(['Categorie', ...series.map(g => esc(gName(g))), 'Total', 'Nr.'], cats.map(c => [`${CATS[c.k]?.[1]} ${CATS[c.k]?.[0]}`, ...series.map(g => dur(c.v[g])), dur(c.t), c.v.n])) : ''}
-  </div>`;
-
-  /* zile ale săptămânii */
-  const wdT = R.wd.map(sum), maxWh = niceMax(Math.max(...wdT) / 60), PH = 150, topDay = wdT.indexOf(Math.max(...wdT));
-  const WD = ['Lun', 'Mar', 'Mie', 'Joi', 'Vin', 'Sâm', 'Dum'];
-  const wdCard = `<div class="card"><h2>📆 Pe zile ale săptămânii <span class="count">${p === 'sapt' ? 'ore' : 'ore în total'}</span></h2>${legend}
-    <div class="vc" style="height:${PH}px">
-      <div class="vc-y">${[0, maxWh / 2, maxWh].map(v => `<span style="bottom:${v / maxWh * PH}px">${String(v).replace('.', ',')}h</span>`).join('')}</div>
-      <div class="vc-plot">${[maxWh / 2, maxWh].map(v => `<div class="vc-grid" style="bottom:${v / maxWh * PH}px"></div>`).join('')}
-        ${R.wd.map((o, k) => `<div class="vc-slot"><div class="vc-col">
-          ${series.filter(g => o[g] > 0).map(g => `<div class="vc-seg" tabindex="0" style="height:${Math.max(2, o[g] / 60 / maxWh * PH - 2)}px;background:${gColor(g)}" data-tip-v="${dur(o[g])}" data-tip-l="${WD[k]} · ${esc(gName(g))}"></div>`).join('')}
-          ${k === topDay && wdT[k] ? `<span class="vc-cap">${hrs(wdT[k])}</span>` : ''}</div></div>`).join('')}
-      </div>
-    </div>
-    <div class="vc-x">${WD.map(d => `<span>${d}</span>`).join('')}</div>
-    ${tableView(['Zi', ...series.map(g => esc(gName(g))), 'Total'], R.wd.map((o, k) => [WD[k], ...series.map(g => dur(o[g])), dur(wdT[k])]))}
-  </div>`;
-
-  /* ore din zi (heatmap) */
-  const h0 = Math.min(S.dayStart, 6), H = Array.from({ length: 24 - h0 }, (_, k) => h0 + k);
-  const maxH = Math.max(1, ...series.flatMap(g => H.map(h => R.hours[g][h])));
-  const hmCard = `<div class="card"><h2>🕒 Pe ore din zi <span class="count">când e cel mai aglomerat</span></h2>
-    <div class="hm" style="--n:${H.length}">
-      ${series.map(g => `<div class="hm-row"><div class="hm-lbl"><i style="background:${gColor(g)}"></i>${esc(gName(g))}</div>
-        ${H.map(h => { const v = R.hours[g][h];
-          return `<div class="hm-c" tabindex="0" style="${v ? `background:color-mix(in srgb, ${gColor(g)} ${Math.round(14 + 86 * v / maxH)}%, transparent)` : ''}"
-            data-tip-v="${dur(v)}" data-tip-l="${esc(gName(g))} · ${pad(h)}:00–${pad((h + 1) % 24)}:00"></div>`; }).join('')}</div>`).join('')}
-      <div class="hm-row hm-x"><div></div>${H.map(h => `<span>${h % 3 === 0 ? pad(h) : ''}</span>`).join('')}</div>
-    </div>
-    <div class="hm-scale"><span>puțin</span><i></i><span>mult</span></div>
-    ${tableView(['Ora', ...series.map(g => esc(gName(g)))], H.map(h => [`${pad(h)}:00`, ...series.map(g => dur(R.hours[g][h]))]))}
-  </div>`;
-
-  /* trend timp împreună */
-  const endMon = mondayOf(to);
-  const weeks = Array.from({ length: 8 }, (_, k) => { const m = addDays(endMon, -7 * (7 - k)); return { m, v: analyze(m, addDays(m, 6)).tot.shared }; });
-  const maxT = niceMax(Math.max(...weeks.map(w => w.v)) / 60), TH = 120;
-  const trendCard = `<div class="card"><h2>❤️ Timp împreună · ultimele 8 săptămâni</h2>
-    <div class="vc" style="height:${TH}px">
-      <div class="vc-y">${[0, maxT / 2, maxT].map(v => `<span style="bottom:${v / maxT * TH}px">${String(v).replace('.', ',')}h</span>`).join('')}</div>
-      <div class="vc-plot">${[maxT / 2, maxT].map(v => `<div class="vc-grid" style="bottom:${v / maxT * TH}px"></div>`).join('')}
-        ${weeks.map((w, k) => `<div class="vc-slot"><div class="vc-col">
-          ${w.v ? `<div class="vc-seg" tabindex="0" style="height:${w.v / 60 / maxT * TH}px;background:var(--shared);${k < 7 ? 'opacity:.55' : ''}" data-tip-v="${dur(w.v)}" data-tip-l="Săptămâna ${short(w.m)}"></div>` : ''}
-          ${k === 7 ? `<span class="vc-cap">${hrs(w.v)}</span>` : ''}</div></div>`).join('')}
-      </div>
-    </div>
-    <div class="vc-x">${weeks.map(w => `<span>${pd(w.m).getDate()}.${pad(pd(w.m).getMonth() + 1)}</span>`).join('')}</div>
-    ${tableView(['Săptămâna', 'Împreună'], weeks.map(w => [short(w.m), dur(w.v)]))}
-  </div>`;
-
-  /* top activități */
-  const acts = Object.values(R.acts).sort((x, y) => y.min - x.min || (y.full + y.part) - (x.full + x.part) || y.due - x.due);
-  const actCard = `<div class="card"><h2>🏆 Activități <span class="count">${acts.length}</span></h2>
-    ${acts.length ? `<div class="tscroll"><table class="t">
-      <thead><tr><th>Activitate</th><th class="n">Făcute</th><th class="n">Ore</th><th class="n">%</th></tr></thead>
-      <tbody>${acts.map(a => `<tr><td><span class="kdot" style="background:${gColor(a.g)}"></span>${CATS[a.cat]?.[1] || ''} ${esc(a.title)}
-        <div class="muted small">${esc(gName(a.g))}${a.part ? ` · ${a.part}× doar unul dintre voi` : ''}</div></td>
-        <td class="n">${a.full} din ${a.due}</td><td class="n">${a.min ? dur(a.min) : '–'}</td>
-        <td class="n">${Math.round(a.full / a.due * 100)}%</td></tr>`).join('')}</tbody></table></div>
-      <div class="hint">„Făcute” = de câte ori a fost bifată din câte ori era programată până acum.</div>` : '<div class="empty">Nicio activitate programată până acum în perioada asta.</div>'}
-  </div>`;
-
-  /* observații */
-  const ins = [];
-  {
-    const bestWd = R.wd.map(o => o.shared).reduce((bi, v, k, arr) => (v > arr[bi] ? k : bi), 0);
-    if (R.wd[bestWd].shared) ins.push(`❤️ Cel mai mult timp împreună îl aveți <b>${DAYS_LONG[(bestWd + 1) % 7]}</b> (${hrs(R.wd[bestWd].shared)}).`);
-  }
-  if (total) ins.push(`👫 <b>${Math.round(R.tot.shared / total * 100)}%</b> din timpul făcut l-ați petrecut împreună.`);
-  const busy = H.reduce((bh, h) => (sum({ a: R.hours.a[h], b: R.hours.b[h], shared: R.hours.shared[h] }) > sum({ a: R.hours.a[bh], b: R.hours.b[bh], shared: R.hours.shared[bh] }) ? h : bh), H[0]);
-  if (total) ins.push(`🕒 Cea mai aglomerată oră: <b>${pad(busy)}:00–${pad(busy + 1)}:00</b>.`);
-  if (acts[0]?.min) ins.push(`🏆 Cel mai mult timp merge pe <b>${esc(acts[0].title)}</b> (${dur(acts[0].min)}).`);
-  if (planTotal && total) ins.push(`✅ Ați făcut <b>${Math.round(total / planTotal * 100)}%</b> din orele planificate (${hrs(total)} din ${hrs(planTotal)}).`);
-  {
-    const miss = acts.map(a => ({ a, n: a.due - a.full - a.part })).filter(x => x.n > 0).sort((x, y) => y.n - x.n)[0];
-    if (miss && R.count) ins.push(`⚠️ <b>${esc(miss.a.title)}</b> a rămas nebifată de ${miss.n} ${miss.n === 1 ? 'dată' : 'ori'}.`);
-  }
-  if (rate != null && prate != null && rate !== prate) ins.push(rate > prate ? `📈 Ați bifat mai mult decât în perioada anterioară (${prate}% → ${rate}%).` : `📉 Ați bifat mai puțin decât în perioada anterioară (${prate}% → ${rate}%).`);
-  const insCard = ins.length ? `<div class="card"><h2>💡 Pe scurt</h2><ul class="insights">${ins.map(x => `<li>${x}</li>`).join('')}</ul></div>` : '';
-
-  const future = from > today();
-  const note = future ? `<div class="card an-note">📅 Perioada asta n-a început încă. În Analiză intră doar ce ați bifat ca făcut.</div>`
-    : !R.count && R.due ? `<div class="card an-note">☑️ Nimic bifat încă în perioada asta. Aici intră <b>doar activitățile bifate</b> ca făcute — bifează-le în Azi sau în Calendar (cercul din dreapta fiecărei activități).
-      <button class="btn" style="margin-top:10px" data-act="tab" data-v="cal">Deschide calendarul</button></div>`
-    : `<div class="hint" style="margin:-4px 0 12px">☑️ Se numără doar activitățile bifate ca făcute (cele cu ⚡ se bifează singure). Ce n-ați bifat apare ca ratat.</div>`;
-  return `${filters}${note}${kpis}<div class="cols"><div>${insCard}${split}${catCard}${trendCard}</div><div>${wdCard}${hmCard}${actCard}</div></div>`;
-}
-
-/* tooltip pentru grafice: valoarea întâi, eticheta după; text inserat cu textContent */
-const tip = document.createElement('div'); tip.id = 'tip'; document.body.appendChild(tip);
-function showTip(el, x, y) {
-  const b = document.createElement('b'); b.textContent = el.dataset.tipV;
-  const s = document.createElement('span'); s.textContent = el.dataset.tipL;
-  tip.replaceChildren(b, s); tip.style.display = 'block';
-  const w = tip.offsetWidth, h = tip.offsetHeight;
-  tip.style.left = Math.min(window.innerWidth - w - 8, Math.max(8, x - w / 2)) + 'px';
-  tip.style.top = (y - h - 12 < 8 ? y + 16 : y - h - 12) + 'px';
-}
-const hideTip = () => { tip.style.display = 'none'; };
-document.addEventListener('pointermove', ev => { const el = ev.target.closest?.('[data-tip-v]'); el ? showTip(el, ev.clientX, ev.clientY) : hideTip(); });
-document.addEventListener('pointerdown', ev => { const el = ev.target.closest?.('[data-tip-v]'); el ? showTip(el, ev.clientX, ev.clientY) : hideTip(); });
-document.addEventListener('focusin', ev => { const el = ev.target.closest?.('[data-tip-v]'); if (!el) return hideTip(); const r = el.getBoundingClientRect(); showTip(el, r.left + r.width / 2, r.top); });
-window.addEventListener('scroll', hideTip, { passive: true });
+const roundNow = () => fmtMin(Math.min(22 * 60, Math.ceil(nowMin() / 30) * 30));
 
 /* ---------------- sheet: detail + editor ---------------- */
 const sheet = $('#sheet');
-function openSheet(html) { $('#sheetBody').innerHTML = html; if (!sheet.open) sheet.showModal(); }
+function openSheet(html) { $('#sheetBody').innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
 function closeSheet() { sheet.close(); }
 sheet.addEventListener('click', ev => { if (ev.target === sheet) closeSheet(); });
+const sheetBar = (title, left = '') => `<div class="sbar">${left || `<b>${title}</b>`}<button type="button" class="ib" data-act="close" aria-label="Închide">${ic('x', 22, 2)}</button></div>`;
 
 function showDetail(id, date) {
-  const e = S.events.find(x => x.id === id); if (!e) return;
-  const i = { e, date, s: e.allDay ? null : toMin(e.time) }; i.end = i.s == null ? null : i.s + +e.duration;
-  const by = doneBy(e, date), full = by.length === e.who.length, sd = e.stepsDone[date] || [];
-  const autoNote = !e.auto ? 'Doar activitățile bifate intră în Analiză.'
-    : autoDue(e, date) ? '⚡ Se bifează automat. Debifeaz-o doar dacă n-ai făcut-o.'
-    : `⚡ Se bifează automat${e.allDay ? '' : ` la ${fmtMin((toMin(e.time) + +e.duration) % 1440)}`}, dacă n-o debifezi.`;
-  const doneHtml = date > today()
-    ? `<div class="hint" style="text-align:center;margin:4px 0 0">${e.auto ? autoNote : 'Poți bifa activitatea începând din ziua ei. Doar ce e bifat intră în Analiză.'}</div>`
-    : `${e.who.length === 2 ? `<div class="field"><div class="lab">Cine a fost?</div><div class="donewho">${e.who.map(p => `<button class="dw ${by.includes(p) ? 'on' : ''}" style="--c:var(--${p})" data-act="done" data-id="${e.id}" data-date="${date}" data-p="${p}" data-sheet="1" aria-pressed="${by.includes(p)}">
-          ${avatar(p)}<span><b>${esc(pname(p))}</b><small>${by.includes(p) ? '✓ a fost' : 'nebifat'}</small></span></button>`).join('')}</div></div>` : ''}
-      <button class="btn ${full ? 'ghost' : ''}" style="width:100%" data-act="done" data-id="${e.id}" data-date="${date}" data-p="all" data-sheet="1">${full ? (e.auto ? '✕ N-am făcut-o' : '↺ Marchează ca nefăcut') : e.who.length === 2 ? '✓ Am fost amândoi' : '✓ Am făcut-o'}</button>
-      <div class="hint" style="text-align:center;margin-top:6px">${autoNote}</div>`;
-  openSheet(`
-    <div class="sheet-h"><h3>${icon(e)} ${esc(e.title)}</h3><button class="x" data-act="close">×</button></div>
-    <div class="detail-meta" style="--c:${color(e)}">
-      <div>📅 <span class="cap" style="display:inline-block">${longDate(date)}</span></div>
-      <div>🕒 ${timeRange(i)}${i.s != null ? ` <span class="muted">(${dur(+e.duration)})</span>` : ''}</div>
-      <div>${avatars(e.who)} ${e.who.map(p => esc(pname(p))).join(' + ')} ${e.who.length === 2 ? '<span class="tag">❤ Împreună</span>' : ''}</div>
-      <div>🔁 ${repeatText(e)}${e.repeat.type !== 'none' && streak(e) ? ` · <span class="streak">🔥 ${streak(e)}</span>` : ''}</div>
-      ${e.auto ? '<div>⚡ Se bifează automat</div>' : ''}
-      ${e.reminder ? `<div>🔔 cu ${e.reminder} min înainte</div>` : ''}
-      ${e.notes ? `<div style="white-space:pre-wrap">📝 ${esc(e.notes)}</div>` : ''}
+  const e = findEv(id); if (!e) return;
+  const rec = e.repeat.type !== 'none', shared = e.who.length === 2, by = doneBy(e, date), full = by.length === e.who.length, sd = e.stepsDone[date] || [], n = rec ? streak(e) : 0;
+  const i = { s: e.allDay ? null : toMin(e.time) }; i.end = i.s == null ? null : i.s + +e.duration;
+  const at = `data-id="${e.id}" data-date="${date}"`, line = (k, t) => `<div>${ic(k)}<span>${t}</span></div>`;
+  const autoNote = !e.auto ? 'Doar ce bifați intră în analiză.'
+    : autoDue(e, date) ? 'S-a bifat singură. Debifeaz-o doar dacă n-ai făcut-o.'
+    : `Se bifează singură${e.allDay ? '' : ` la ${fmtMin((toMin(e.time) + +e.duration) % 1440)}`}, dacă n-o debifezi.`;
+  const doneHtml = date > today() ? `<p class="hint fld">${e.auto ? autoNote : 'O puteți bifa începând din ziua ei.'}</p>`
+    : `<div class="fld">${shared ? `<div class="lab">Cine a fost</div><div class="were">${e.who.map(p => `<button class="${by.includes(p) ? 'on' : ''}" data-act="done" ${at} data-p="${p}" data-sheet="1" aria-pressed="${by.includes(p)}">${disc(p, 32)}<span><b>${esc(pname(p))}</b><small>${by.includes(p) ? 'a fost' : 'nebifat'}</small></span>${by.includes(p) ? ic('check', 20, 2.4) : ''}</button>`).join('')}</div>` : ''}
+      <button class="btn wide tall ${full ? 'soft' : ''}" style="margin-top:10px" data-act="done" ${at} data-p="all" data-sheet="1">${full ? (e.auto ? 'N-am făcut-o' : 'Debifează') : `${ic('check', 20, 2.4)}${shared ? 'Am fost amândoi' : 'Am făcut-o'}`}</button>
+      <p class="hint" style="margin-top:8px">${autoNote}</p></div>`;
+  openSheet(`${sheetBar('', `<button class="btn soft" data-act="edit" data-id="${e.id}">${ic('edit', 19)}Editează</button>`)}
+    <h3>${esc(e.title)}</h3>
+    <div class="meta">
+      <div>${disc(whoOf(e), 24)}<span>${shared ? `${esc(whoText(e))}, împreună` : esc(whoText(e))}</span></div>
+      ${line('cal', cap(longDate(date)))}
+      ${line('ceas', timeRange(i) + (i.s == null ? '' : `, ${dur(+e.duration)}`))}
+      ${rec ? line('repeat', repeatText(e) + (e.repeat.until ? `, până pe ${shortDate(e.repeat.until)}` : '')) : ''}
+      ${n > 1 ? line('ritm', `${n} la rând bifate${e.who.includes(me()) ? ' de tine' : ''}`) : ''}
+      ${line(CATS[e.cat]?.[1] || 'tag', CATS[e.cat]?.[0] || 'Altele')}
+      ${e.reminder ? line('bell', `Mementou cu ${dur(+e.reminder)} înainte`) : ''}
+      ${e.notes ? `<div>${ic('nota')}<span class="pre">${esc(e.notes)}</span></div>` : ''}
     </div>
-    ${e.steps.length ? `<div class="field"><div class="lab">Pași</div><div class="steps">${e.steps.map((st, k) =>
-      `<button class="step ${sd.includes(k) ? 'on' : ''}" data-act="step" data-id="${e.id}" data-date="${date}" data-i="${k}" data-sheet="1">${esc(st)}</button>`).join('')}</div></div>` : ''}
+    ${e.steps.length ? `<div class="fld"><div class="lab">Pași<span>${sd.length} din ${e.steps.length}</span></div><div class="steps">${e.steps.map((st, k) =>
+      `<button class="${sd.includes(k) ? 'on' : ''}" data-act="step" ${at} data-i="${k}" data-sheet="1" aria-pressed="${sd.includes(k)}"><i>${ic('check', 16, 3)}</i>${esc(st)}</button>`).join('')}</div></div>` : ''}
     ${doneHtml}
-    <div class="actions">
-      <button class="btn ghost" data-act="edit" data-id="${e.id}">✏️ Editează</button>
-      ${e.repeat.type !== 'none' ? `<button class="btn ghost" data-act="skip" data-id="${e.id}" data-date="${date}">⏭ Sari doar azi</button>` : ''}
-      <button class="btn danger" data-act="del" data-id="${e.id}">🗑 Șterge${e.repeat.type !== 'none' ? ' seria' : ''}</button>
-    </div>`);
+    <div class="actions">${rec ? `<button class="btn soft" data-act="skip" ${at}>${ic('sari', 19)}Sari peste ziua asta</button>` : ''}
+      <button class="btn red" data-act="del" data-id="${e.id}">${ic('gunoi', 19)}Șterge${rec ? ' toată seria' : ''}</button></div>`);
 }
+const shortDate = s => `${pd(s).getDate()} ${MONTHS[pd(s).getMonth()]}${pd(s).getFullYear() === pd(today()).getFullYear() ? '' : ' ' + pd(s).getFullYear()}`;
 
 /* ce zile apar bifate în editor pentru fiecare fel de repetare */
 function chipDays(type, interval, days, start) {
@@ -802,51 +281,41 @@ function chipDays(type, interval, days, start) {
   return [];
 }
 
+/* un câmp nativ de dată sau oră, arătat ca text mare; pe telefon atingerea deschide rotița */
+const pickDate = (name, v, change, lbl, extra = '') => `<label class="pick d"><span data-show="${name}">${v ? cap(longDate(v)) : 'Alege'}</span><input type="date" name="${name}" value="${v}" data-change="${change}" aria-label="${lbl}" ${extra}></label>`;
+const pickTime = (name, v, lbl) => `<label class="pick"><span data-show="${name}">${v}</span><input type="time" name="${name}" value="${v}" data-change="time" aria-label="${lbl}" required></label>`;
+const REMIND = [[0, 'Fără'], [5, '5 min înainte'], [15, '15 min înainte'], [30, '30 min înainte'], [60, '1 oră înainte'], [120, '2 ore înainte']];
+const whoSeg = (v, opts) => `<div class="whoseg" role="radiogroup" aria-label="Cine">${opts.map(([k, l]) =>
+  `<label class="${k}"><input type="radio" name="who" value="${k}" ${v === k ? 'checked' : ''}><span class="o">${disc(k, 24)}<span>${esc(l)}</span></span></label>`).join('')}</div>`;
+
 function showEditor(e, isNew) {
-  const r = e.repeat;
-  const whoChip = p => `<label style="--c:var(--${p})"><input type="checkbox" name="who" value="${p}" ${e.who.includes(p) ? 'checked' : ''}><span>${avatar(p)} ${esc(pname(p))}</span></label>`;
-  const onDays = chipDays(r.type, +r.interval || 1, r.days, e.start);
-  const dayChips = [1, 2, 3, 4, 5, 6, 0].map(w => `<label><input type="checkbox" name="days" value="${w}" data-change="days" aria-label="${DAYS_LONG[w]}" ${onDays.includes(w) ? 'checked' : ''}><span>${DAYS[w]}</span></label>`).join('');
-  const endT = e.allDay ? '10:00' : fmtMin((toMin(e.time) + +e.duration) % 1440);
-  openSheet(`
-    <form id="editor" data-form="event" data-id="${e.id}" data-new="${isNew ? 1 : 0}" class="rt-${r.type} ${e.allDay ? 'is-allday' : ''}">
-      <div class="sheet-h"><h3>${isNew ? 'Activitate nouă' : 'Editează'}</h3><button type="button" class="x" data-act="close">×</button></div>
-      <div class="field"><input type="text" name="title" value="${esc(e.title)}" placeholder="Ce faceți? (ex. Sală, Cină, Rutina de dimineață)" required autocomplete="off"></div>
-      <div class="field"><div class="lab">Cine participă</div><div class="chips">${whoChip(me())}${whoChip(other())}</div>
-        <div class="hint" style="margin-top:4px">Bifați amândoi ca să apară ca activitate comună ❤</div></div>
-      <div class="field"><div class="lab">Categorie</div><div class="chips">${Object.entries(CATS).map(([k, [l, ic]]) =>
-        `<label><input type="radio" name="cat" value="${k}" ${e.cat === k ? 'checked' : ''}><span>${ic} ${l}</span></label>`).join('')}</div></div>
-      <div class="field"><div class="lab">Când</div>
-        <div class="inline"><input type="date" name="start" value="${e.start}" required data-change="rep">
-          <div class="chips" style="flex:0 0 auto"><label><input type="checkbox" name="allDay" ${e.allDay ? 'checked' : ''} data-change="allday"><span>Toată ziua</span></label></div></div>
-        <div class="inline timefields" style="margin-top:8px ${e.allDay ? ';display:none' : ''}">
-          <input type="time" name="time" value="${e.allDay ? '09:00' : e.time}"><span class="muted" style="flex:0">→</span><input type="time" name="end" value="${endT}"></div>
-      </div>
-      <div class="field"><div class="lab">Se repetă</div>
-        <select name="rtype" data-change="rtype">
-          ${[['none', 'Nu'], ['daily', 'Zilnic'], ['weekdays', 'Luni – Vineri'], ['weekly', 'Săptămânal, în zilele bifate'], ['monthly', 'Lunar'], ['yearly', 'Anual']].map(([v, l]) =>
-            `<option value="${v}" ${r.type === v ? 'selected' : ''}>${l}</option>`).join('')}
-        </select>
-        <div class="rep-days chips" style="margin-top:8px">${dayChips}</div>
-        <div class="rep-more inline" style="margin-top:8px">
-          <span class="small muted rep-iv" style="flex:0 0 auto">La fiecare</span><input class="rep-iv" type="number" name="interval" min="1" max="12" value="${r.interval || 1}" data-change="interval" style="max-width:70px">
-          <span class="small muted" style="flex:0 0 auto">până la</span><input type="date" name="until" value="${r.until || ''}" data-change="rep">
-        </div>
-        <div class="rep-sum hint" style="margin-top:6px" aria-live="polite"></div>
-      </div>
-      <div class="field"><div class="lab">Cum o bifez</div><div class="chips">
-          <label><input type="radio" name="auto" value="0" ${e.auto ? '' : 'checked'}><span>☑️ Bifez eu când o fac</span></label>
-          <label><input type="radio" name="auto" value="1" ${e.auto ? 'checked' : ''}><span>⚡ Automat</span></label></div>
-        <div class="hint" style="margin-top:4px">⚡ Automat: se bifează singură după ce se termină (bun pentru muncă sau alte lucruri fixe). O debifezi doar când n-ai făcut-o.</div></div>
-      <div class="field"><div class="lab">Pași / checklist (unul pe rând)</div>
-        <textarea name="steps" placeholder="ex.&#10;Apă + vitamine&#10;10 min stretching">${esc(e.steps.join('\n'))}</textarea></div>
-      <div class="field"><div class="lab">Mementou</div>
-        <select name="reminder">${[[0, 'Fără'], [5, '5 min înainte'], [15, '15 min înainte'], [30, '30 min înainte'], [60, '1 oră înainte'], [120, '2 ore înainte']].map(([v, l]) =>
-          `<option value="${v}" ${+e.reminder === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="field"><div class="lab">Notițe</div><textarea name="notes" placeholder="Locație, detalii…">${esc(e.notes)}</textarea></div>
-      <div class="actions"><button type="button" class="btn ghost" data-act="close">Anulează</button><button class="btn">Salvează</button></div>
-    </form>`);
+  const r = e.repeat, onDays = chipDays(r.type, +r.interval || 1, r.days, e.start), plain = ['none', 'weekly', 'daily', 'weekdays'].includes(r.type) && (+r.interval || 1) === 1 && !r.until;
+  const time = e.allDay ? '09:00' : e.time, end = e.allDay ? '10:00' : fmtMin((toMin(e.time) + +e.duration) % 1440);
+  const opt = (k, i, l, v, body) => `<details class="opt"><summary>${ic(i)}<span>${l}</span><span class="v" data-show="${k}">${esc(v)}</span>${ic('right', 16, 2)}</summary><div>${body}</div></details>`;
+  const radios = (name, list, on) => `<div class="chips">${list.map(([v, l, i]) => `<label><input type="radio" name="${name}" value="${v}" data-change="opt" ${String(v) === String(on) ? 'checked' : ''}><span>${i ? ic(i, 20) : ''}${l}</span></label>`).join('')}</div>`;
+  openSheet(`<form id="editor" data-form="event" data-id="${e.id}" data-new="${isNew ? 1 : 0}" data-dur="${e.allDay ? 60 : +e.duration}">
+    <div class="sbar"><button type="button" class="txt ink" data-act="close">Renunță</button><button class="btn">Salvează</button></div>
+    <label class="fld" style="margin-top:4px"><span class="lab">Ce faceți</span><input class="big" type="text" name="title" value="${esc(e.title)}" placeholder="Sală, cină, film" required autocomplete="off" enterkeyhint="done"></label>
+    <div class="fld"><div class="lab">Cine</div>${whoSeg(whoOf(e), [['a', pname('a')], ['ab', 'Împreună'], ['b', pname('b')]])}</div>
+    <div class="fld"><div class="lab">Când<label class="sw">Toată ziua<input type="checkbox" role="switch" name="allDay" ${e.allDay ? 'checked' : ''} data-change="allday"></label></div>
+      <div class="when">${pickDate('start', e.start, 'rep', 'Data', 'required')}<div class="times">${pickTime('time', time, 'De la')}<em>–</em>${pickTime('end', end, 'Până la')}</div></div></div>
+    <div class="fld"><div class="lab">Se repetă</div>
+      <div class="days">${[1, 2, 3, 4, 5, 6, 0].map(w => `<label><input type="checkbox" name="days" value="${w}" data-change="days" aria-label="${DAYS_LONG[w]}" ${onDays.includes(w) ? 'checked' : ''}><span>${DAYS[w][0]}</span></label>`).join('')}</div>
+      <button type="button" class="repbtn" data-act="repmore" aria-expanded="${!plain}"><span class="rep-sum" aria-live="polite"></span>${ic('down', 16, 2)}</button>
+      <div class="repmore" ${plain ? 'hidden' : ''}>
+        <label>Cum se repetă<select class="in" name="rtype" data-change="rtype">${[['none', 'Nu se repetă'], ['daily', 'Zilnic'], ['weekdays', 'Luni – vineri'], ['weekly', 'Săptămânal, în zilele alese'], ['monthly', 'Lunar'], ['yearly', 'Anual']].map(([v, l]) =>
+          `<option value="${v}" ${r.type === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <div class="two"><label class="rep-iv"><span data-show="unit"></span><input class="in" type="number" name="interval" min="1" max="12" inputmode="numeric" value="${r.interval || 1}" data-change="interval"></label>
+          <label class="rep-un">Până pe (opțional)<input class="in" type="date" name="until" value="${r.until || ''}" data-change="rep"></label></div></div></div>
+    <div class="fld">
+      ${opt('cat', 'tag', 'Categorie', CATS[e.cat]?.[0] || 'Altele', radios('cat', Object.entries(CATS).map(([k, [l, i]]) => [k, l, i]), e.cat))}
+      ${opt('reminder', 'bell', 'Mementou', REMIND.find(x => x[0] === +e.reminder)?.[1] || 'Fără', radios('reminder', REMIND, +e.reminder))}
+      ${opt('steps', 'liste', 'Pași', e.steps.length ? String(e.steps.length) : 'Adaugă', `<textarea class="in" name="steps" data-change="opt" aria-label="Pași, câte unul pe rând" placeholder="Câte unul pe rând&#10;Apă și vitamine&#10;10 min stretching">${esc(e.steps.join('\n'))}</textarea>`)}
+      ${opt('auto', 'check', 'Se bifează singură', e.auto ? 'Da' : 'Nu', `${radios('auto', [[0, 'Nu, bifez eu'], [1, 'Da, după ce se termină']], e.auto ? 1 : 0)}<p class="hint" style="margin-top:8px">Bun pentru muncă sau alte lucruri fixe. O debifezi doar când n-ai făcut-o.</p>`)}
+      ${opt('notes', 'nota', 'Notițe', e.notes || 'Adaugă', `<textarea class="in" name="notes" data-change="opt" aria-label="Notițe" placeholder="Loc, detalii">${esc(e.notes)}</textarea>`)}</div>
+  </form>`);
   updateEditorVisibility();
+  if (isNew && !e.title) $('#editor').title.focus({ preventScroll: true });
 }
 
 /* lista și zilele bifate spun mereu același lucru, oricare dintre ele se schimbă */
@@ -874,93 +343,136 @@ function readRepeat(f) {
 
 function repeatSummary(f) {
   const e = { start: f.start.value, repeat: readRepeat(f) };
-  if (e.repeat.type === 'none') return 'Bifează zilele în care se repetă, în orice combinație.';
+  if (e.repeat.type === 'none') return 'O singură dată. Alege zilele ca să se repete.';
   if (!e.start) return '';
   const first = firstDate(e);
-  if (!first) return '⚠️ Nu apare în nicio zi până la data aleasă.';
-  return `🔁 ${repeatText(e)}${first === e.start ? '' : ` · începe ${longDate(first)}`}`;
+  if (!first) return 'Nu apare în nicio zi până la data aleasă.';
+  return `${repeatText(e)}, ${e.repeat.until ? `până pe ${shortDate(e.repeat.until)}` : 'fără sfârșit'}${first === e.start ? '' : `. Începe ${longDate(first)}`}`;
 }
 
+/* ce se vede din formular și textele scrise lângă câmpuri */
 function updateEditorVisibility() {
   const f = $('#editor'); if (!f) return;
-  const t = f.rtype.value;
-  f.querySelector('.rep-days').style.display = t === 'monthly' || t === 'yearly' ? 'none' : '';
+  const t = f.rtype.value, show = (k, v) => { const el = f.querySelector(`[data-show="${k}"]`); if (el) el.textContent = v; };
   f.querySelector('.rep-sum').textContent = repeatSummary(f);
-  f.querySelector('.rep-more').style.display = t === 'none' ? 'none' : '';
-  f.querySelectorAll('.rep-iv').forEach(x => { x.style.display = t === 'weekdays' ? 'none' : ''; });
-  f.querySelector('.timefields').style.display = f.allDay.checked ? 'none' : '';
+  f.querySelector('.rep-iv').hidden = t === 'weekdays' || t === 'none';
+  f.querySelector('.rep-un').hidden = t === 'none';
+  f.querySelector('.times').hidden = f.allDay.checked;
+  f.time.required = f.end.required = !f.allDay.checked;
+  show('unit', { daily: 'La câte zile', weekly: 'La câte săptămâni', monthly: 'La câte luni', yearly: 'La câți ani' }[t] || '');
+  show('start', f.start.value ? cap(longDate(f.start.value)) : 'Alege'); show('time', f.time.value || '–'); show('end', f.end.value || '–');
+  const fd = new FormData(f), steps = (fd.get('steps') || '').split('\n').filter(x => x.trim()).length;
+  show('cat', CATS[fd.get('cat')]?.[0] || 'Altele'); show('reminder', REMIND.find(x => x[0] === +fd.get('reminder'))?.[1] || 'Fără');
+  show('steps', steps || 'Adaugă'); show('auto', fd.get('auto') === '1' ? 'Da' : 'Nu'); show('notes', (fd.get('notes') || '').trim() || 'Adaugă');
+}
+/* când muți ora de început, sfârșitul se mută cu ea */
+function syncTimes(f, el) {
+  if (!f.time.value || !f.end.value) return;
+  if (el.name === 'time') f.end.value = fmtMin((toMin(f.time.value) + +f.dataset.dur) % 1440);
+  else { const d = toMin(f.end.value) - toMin(f.time.value); f.dataset.dur = d > 0 ? d : d + 1440; }
 }
 
 function saveEditor(f) {
-  const fd = new FormData(f);
-  const who = fd.getAll('who');
-  if (!who.length) { alert('Alege cel puțin o persoană.'); return; }
-  const title = (fd.get('title') || '').trim();
-  if (!title) return;
-  const allDay = !!fd.get('allDay');
-  let duration = 60;
+  const fd = new FormData(f), title = (fd.get('title') || '').trim();
+  if (!title) return f.title.focus();
+  const allDay = !!fd.get('allDay'); let duration = 60;
   if (!allDay) {
     const s = toMin(fd.get('time')), en = toMin(fd.get('end'));
     duration = en > s ? en - s : en + 1440 - s;
   }
+  const old = findEv(f.dataset.id);
   const data = {
-    title, who: [me(), other()].filter(p => who.includes(p)), cat: fd.get('cat') || 'altele', start: fd.get('start'), allDay,
-    time: allDay ? '09:00' : fd.get('time'), duration,
-    repeat: readRepeat(f),
+    title, who: { a: ['a'], b: ['b'], ab: ['a', 'b'] }[fd.get('who')] || [me()], cat: fd.get('cat') || 'altele', start: fd.get('start'), allDay,
+    time: allDay ? '09:00' : fd.get('time'), duration, repeat: readRepeat(f),
     steps: (fd.get('steps') || '').split('\n').map(x => x.trim()).filter(Boolean),
     reminder: +fd.get('reminder') || 0, notes: (fd.get('notes') || '').trim(), auto: fd.get('auto') === '1',
   };
+  if (old && old.who.length === 2 && data.who.length === 2) data.who = old.who;      // ordinea veche rămâne, să nu pară modificată
   if (f.dataset.new === '1') S.events.push(mkEvent({ ...data, id: f.dataset.id }));
-  else Object.assign(S.events.find(x => x.id === f.dataset.id), data);
+  else if (old) Object.assign(old, data);
   save(); closeSheet(); render();
 }
 
+/* ---------------- foaia unei sarcini ---------------- */
+function showTask(id) {
+  const t = S.tasks.find(x => x.id === id); if (!t) return;
+  openSheet(`<form data-form="task-edit" data-id="${t.id}"><div class="sbar"><button type="button" class="txt ink" data-act="close">Renunță</button><button class="btn">Salvează</button></div>
+    <label class="fld" style="margin-top:4px"><span class="lab">Sarcina</span><input class="big" type="text" name="text" value="${esc(t.text)}" required autocomplete="off"></label>
+    <div class="fld"><div class="lab">Cine se ocupă</div>${whoSeg(t.who === 'both' ? 'ab' : t.who, [['a', pname('a')], ['ab', 'Amândoi'], ['b', pname('b')]])}</div>
+    <label class="fld"><span class="lab">Termen (opțional)</span><input class="in" type="date" name="due" value="${t.due || ''}"></label>
+    <div class="actions"><button type="button" class="btn red" data-act="task-del" data-id="${t.id}">${ic('gunoi', 19)}Șterge</button></div></form>`);
+}
+
 /* ---------------- actions ---------------- */
-const findEv = id => S.events.find(x => x.id === id);
+function findEv(id) { return S.events.find(x => x.id === id); }
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/* bifa se umple, iar rândul pleacă din lista de făcut; abia apoi se redesenează */
+let settleT = 0;
+function settle(el) {
+  const row = el?.closest?.('.row');
+  if (!row || sheet.open || calm.matches || !el.classList.contains('check')) return render();
+  const on = !el.classList.contains('on');
+  el.classList.toggle('on', on); el.classList.remove('half'); el.classList.add('pop');
+  if (on && !(ui.tab === 'cal')) row.classList.add('going');
+  clearTimeout(settleT); settleT = setTimeout(render, 290);
+  return false;
+}
 const ACT = {
   ...WORK_ACT,
-  tab: d => { ui.tab = d.v; ui.scrolled = false; window.scrollTo(0, 0); },
-  scope: d => { S.scope = d.v; save(); ui.scrolled = false; },
-  calmode: d => { ui.cal = d.v; ui.scrolled = false; },
+  menu: () => { ui.menu = !ui.menu; renderHeader(); if (ui.menu) $('#menu button')?.focus({ preventScroll: true }); return false; },
+  fold: d => { ui.fold[d.v] = !ui.fold[d.v]; },
+  tab: d => {
+    if (d.v === 'setari') ui.back = ui.tab === 'setari' ? ui.back : ui.tab;
+    if (d.v === 'cal' && ui.tab === 'cal') ui.date = today();      // a doua atingere: înapoi la azi
+    ui.tab = d.v; ui.menu = false; ui.scrolled = false; ui.enter = true; window.scrollTo(0, 0);
+  },
+  scope: d => { S.scope = d.v; ui.menu = false; save(); ui.scrolled = false; },
+  calmode: d => { ui.cal = d.v; ui.scrolled = false; window.scrollTo(0, 0); },
   listtab: d => { ui.listTab = d.v; },
   nav: d => {
     const n = +d.v; ui.scrolled = false;
     if (n === 0) { ui.date = today(); return; }
-    if (ui.cal === 'zi') ui.date = addDays(ui.date, n);
-    else if (ui.cal === 'sapt') ui.date = addDays(ui.date, 7 * n);
-    else { const x = pd(ui.date); ui.date = ds(new Date(x.getFullYear(), x.getMonth() + n, 1)); }
+    if (ui.cal === 'zi' || ui.cal === 'sapt') ui.date = addDays(ui.date, 7 * n);
+    else { const x = pd(ui.date), y = new Date(x.getFullYear(), x.getMonth() + n, 1); ui.date = ds(y).slice(0, 7) === today().slice(0, 7) ? today() : ds(y); }
   },
-  pickday: d => { ui.date = d.date; ui.cal = 'zi'; ui.tab = 'cal'; ui.scrolled = false; window.scrollTo(0, 0); },
+  pickday: d => { const same = ui.tab === 'cal' && ui.cal === 'zi'; ui.date = d.date; ui.cal = 'zi'; ui.tab = 'cal'; ui.scrolled = false; if (!same) window.scrollTo(0, 0); },
+  selday: d => { ui.date = d.date; },
   open: d => { showDetail(d.id, d.date); return false; },
   close: () => { closeSheet(); return false; },
   new: d => {
-    const date = d.date || (ui.tab === 'cal' ? ui.date : today());
-    const who = d.shared || S.scope === 'comune' ? [me(), other()] : [me()];
-    const e = mkEvent({ start: date, time: d.time || fmtMin(Math.min(22 * 60, Math.ceil(nowMin() / 30) * 30)), who,
-      cat: d.routine ? 'rutina' : d.shared ? 'timp' : 'altele', repeat: { type: d.routine ? 'daily' : 'none', interval: 1, days: [], until: '' } });
-    showEditor(e, true); return false;
-  },
-  lanetap: (d, el, ev) => {
-    if (ev.target !== el) return false;
-    const y = ev.clientY - el.getBoundingClientRect().top;
-    const m = Math.round((+d.top + y / PX) / 30) * 30;
-    const who = d.p === 'shared' ? [me(), other()] : [d.p];
-    showEditor(mkEvent({ start: ui.date, time: fmtMin(Math.min(m, 23 * 60)), who, cat: who.length === 2 ? 'timp' : 'altele' }), true);
+    const date = d.date || (ui.tab === 'cal' ? ui.date : today()), both = d.shared || S.scope === 'comune';
+    showEditor(mkEvent({ start: date, time: d.time || roundNow(), who: both ? ['a', 'b'] : [me()], cat: d.routine ? 'rutina' : d.shared ? 'timp' : 'altele',
+      repeat: { type: d.routine ? 'daily' : 'none', interval: 1, days: [], until: '' } }), true);
     return false;
   },
+  /* o atingere pe o bandă goală: activitate nouă pentru omul acela, la ora atinsă */
+  lanetap: (d, el, ev) => {
+    const y = ev.clientY - el.getBoundingClientRect().top, m = Math.round((+d.top + y / d.px) / 30) * 30, who = d.p === 'shared' ? ['a', 'b'] : [d.p];
+    showEditor(mkEvent({ start: d.date, time: fmtMin(Math.min(m, 23 * 60)), who, cat: who.length === 2 ? 'timp' : 'altele' }), true);
+    return false;
+  },
+  /* un interval liber comun: de la începutul lui, sau de unde ai atins dacă e lung */
+  slottap: (d, el, ev) => {
+    const y = ev.detail ? ev.clientY - el.getBoundingClientRect().top : 0, s = +d.s, e = +d.e, at = Math.floor((s + y / d.px) / 30) * 30;
+    const m = e - s > 90 ? Math.max(s, Math.min(at, e - 30)) : s;
+    showEditor(mkEvent({ start: d.date, time: fmtMin(m), duration: Math.min(60, e - m), who: ['a', 'b'], cat: 'timp' }), true);
+    return false;
+  },
+  repmore: (d, el) => { const box = el.nextElementSibling; box.hidden = !box.hidden; el.setAttribute('aria-expanded', !box.hidden); return false; },
   edit: d => { showEditor(structuredClone(findEv(d.id)), false); return false; },
-  done: d => {
+  done: (d, el) => {
     const e = findEv(d.id), by = doneBy(e, d.date);
     if (d.date > today()) return false;
     if (!d.p || d.p === 'all') setDone(e, d.date, by.length === e.who.length ? [] : e.who);
     else setDone(e, d.date, by.includes(d.p) ? by.filter(x => x !== d.p) : [...by, d.p]);
-    save(); if (d.sheet) showDetail(d.id, d.date);
+    save(); if (d.sheet) { refreshSheet(d); return; }
+    return settle(el);
   },
   step: d => {
     const e = findEv(d.id), k = +d.i, arr = e.stepsDone[d.date] || [];
     e.stepsDone[d.date] = arr.includes(k) ? arr.filter(x => x !== k) : [...arr, k];
     if (d.date <= today()) setDone(e, d.date, e.stepsDone[d.date].length === e.steps.length ? e.who : []);
-    save(); if (d.sheet) showDetail(d.id, d.date);
+    save(); refreshSheet(d);
   },
   skip: d => { const e = findEv(d.id); e.skip.push(d.date); save(); closeSheet(); },
   del: d => {
@@ -968,41 +480,73 @@ const ACT = {
     if (!confirm(`Ștergi „${e.title}”${e.repeat.type !== 'none' ? ' (toată seria)' : ''}?`)) return false;
     S.events = S.events.filter(x => x.id !== d.id); save(); closeSheet();
   },
-  'task-done': d => { const t = S.tasks.find(x => x.id === d.id); t.done = !t.done; save(); },
+  'task-open': d => { showTask(d.id); return false; },
+  'task-done': (d, el) => { const t = S.tasks.find(x => x.id === d.id); t.done = !t.done; save(); return settle(el); },
   'task-who': d => { const t = S.tasks.find(x => x.id === d.id); const order = [me(), other(), 'both']; t.who = order[(order.indexOf(t.who) + 1) % 3]; save(); },
-  'task-del': d => { S.tasks = S.tasks.filter(x => x.id !== d.id); save(); },
+  'task-del': d => { const t = S.tasks.find(x => x.id === d.id); if (!confirm(`Ștergi „${t.text}”?`)) return false; S.tasks = S.tasks.filter(x => x.id !== d.id); save(); if (sheet.open) closeSheet(); },
   'task-clear': () => { S.tasks = S.tasks.filter(t => !t.done); save(); },
-  'shop-done': d => { const s = S.shop.find(x => x.id === d.id); s.done = !s.done; save(); },
+  'shop-done': (d, el) => { const s = S.shop.find(x => x.id === d.id); s.done = !s.done; save(); return settle(el.closest('.row').querySelector('.check')); },
   'shop-del': d => { S.shop = S.shop.filter(x => x.id !== d.id); save(); },
   'shop-clear': () => { S.shop = S.shop.filter(s => !s.done); save(); },
-  notify: async () => {
-    if (S.notify) { S.notify = false; save(); render(); return false; }
-    if (!('Notification' in window)) { alert('Browserul nu suportă notificări.'); return false; }
-    const p = await Notification.requestPermission();
-    S.notify = p === 'granted'; save(); render(); return false;
-  },
+  pair: d => { const { swap } = pairOf(S.people), [x, y] = PAIRS.find(p => p.id === d.v).hex; S.people.a.color = swap ? y : x; S.people.b.color = swap ? x : y; save(); },
+  pairswap: () => { const { p, swap } = pairOf(S.people); S.people.a.color = p.hex[swap ? 0 : 1]; S.people.b.color = p.hex[swap ? 1 : 0]; save(); },
   export: () => { download(`organizator-backup-${today()}.json`, JSON.stringify(S, null, 2), 'application/json'); return false; },
   import: () => { $('#importFile').click(); return false; },
   ics: () => { exportICS(); return false; },
-  anp: d => { ui.an.p = d.v; ui.an.ref = today(); },
+  anp: d => { ui.an.p = d.v; ui.an.ref = today(); window.scrollTo(0, 0); },
   annav: d => { const n = +d.v; ui.an.ref = n ? shiftRef(ui.an.p, ui.an.ref, n) : today(); },
   reset: () => { if (confirm('Ștergi tot și pui înapoi datele demo?')) { const keep = { me: S.me, scope: S.scope, notify: S.notify }; S = { ...seed(), ...keep }; save(); } },
   wipe: () => { if (confirm('Ștergi toate activitățile, sarcinile, cumpărăturile și jurnalul tău de muncă? Numele și setările rămân.')) { S.events = []; S.tasks = []; S.shop = []; S.work = (S.work || []).filter(w => w.by !== me()); S.workProj = (S.workProj || []).filter(p => p.by !== me()); save(); ui.tab = 'azi'; } },
 };
+async function setNotify(on) {
+  if (!on) S.notify = false;
+  else if (!('Notification' in window)) alert('Aici nu merg notificările. Pe iPhone, pune întâi aplicația pe ecranul principal.');
+  else S.notify = (await Notification.requestPermission()) === 'granted';
+  save(); render();
+}
+/* redesenează foaia deschisă fără să sară la început și fără să piardă butonul pe care ești */
+function refreshSheet(d) {
+  const y = sheet.scrollTop, key = focusKey(); showDetail(d.id, d.date); sheet.scrollTop = y; refocus(key, sheet);
+}
 
 document.addEventListener('click', ev => {
-  const el = ev.target.closest('[data-act]'); if (!el) return;
+  const el = ev.target.closest('[data-act]');
+  if (ui.menu && !ev.target.closest('#menu, [data-act=menu]')) { ui.menu = false; renderHeader(); if (!el?.isConnected) return; }
+  if (!el) {
+    const pick = ev.target.closest('.pick input');           // pe laptop, calendarul se deschide oriunde apeși
+    if (pick && matchMedia('(pointer: fine)').matches) try { pick.showPicker(); } catch { /* câmpul rămâne de scris */ }
+    return;
+  }
   const fn = ACT[el.dataset.act]; if (!fn) return;
   ev.preventDefault();
+  if (swiped) { swiped = false; return; }
   const res = fn(el.dataset, el, ev);
   if (res !== false && !(res instanceof Promise)) render();
 });
+document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && ui.menu) { ui.menu = false; renderHeader(); $('.scopebtn')?.focus(); } });
+
+/* glisare pe banda săptămânii sau pe lună: înainte și înapoi */
+let swipeX = null, swiped = false;
+document.addEventListener('pointerdown', ev => { swiped = false; swipeX = ev.target.closest?.('#strip, #mon') ? [ev.clientX, ev.clientY] : null; });
+document.addEventListener('pointerup', ev => {
+  if (!swipeX) return;
+  const dx = ev.clientX - swipeX[0], dy = ev.clientY - swipeX[1]; swipeX = null;
+  if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+  swiped = true; setTimeout(() => { swiped = false; }, 60);
+  ACT.nav({ v: dx < 0 ? 1 : -1 }); render();
+});
+document.addEventListener('pointercancel', () => { swipeX = null; });
 
 document.addEventListener('submit', ev => {
   const f = ev.target; ev.preventDefault();
   if (f.dataset.form === 'event') return saveEditor(f);
   if (f.dataset.form === 'wedit') return wSaveSheet(f);
-  const text = (f.text?.value || '').trim(); if (!text) return;
+  const text = (f.text?.value || '').trim(); if (!text) return f.text?.focus();
+  if (f.dataset.form === 'task-edit') {
+    const t = S.tasks.find(x => x.id === f.dataset.id), who = new FormData(f).get('who');
+    if (t) Object.assign(t, { text, due: f.due.value || '', who: who === 'ab' ? 'both' : who || t.who });
+    save(); closeSheet(); return render();
+  }
   if (f.dataset.form === 'work') {
     if (!wAdd(f, text)) return;
   } else if (f.dataset.form === 'wproj') {
@@ -1012,21 +556,25 @@ document.addEventListener('submit', ev => {
   } else if (f.dataset.form === 'shop') {
     S.shop.push({ id: uid(), text, done: false, by: me() });
   }
-  save(); render();
-  const inp = f.dataset.form === 'wproj' ? null : $(`form[data-form="${f.dataset.form}"][data-date="${f.dataset.date ?? ''}"] input[name=text]`) || $(`form[data-form="${f.dataset.form}"] input[name=text]`);
-  inp && inp.focus();
+  f.reset(); save(); render();
+  if (f.dataset.form !== 'wproj') $(`form[data-form="${f.dataset.form}"] input[name=text]`)?.focus({ preventScroll: true });
 });
 
 document.addEventListener('change', ev => {
   const el = ev.target, c = el.dataset.change; if (!c) return;
-  if (['rtype', 'days', 'interval', 'rep', 'allday'].includes(c)) {
-    if (c !== 'rep' && c !== 'allday') syncRepeat(el.form, c);
+  if (['rtype', 'days', 'interval', 'rep', 'allday', 'time', 'opt'].includes(c)) {
+    if (['rtype', 'days', 'interval'].includes(c)) syncRepeat(el.form, c);
+    if (c === 'time') syncTimes(el.form, el);
     return updateEditorVisibility();
   }
-  if (c === 'name') S.people[el.dataset.p].name = el.value.trim() || (el.dataset.p === 'a' ? 'Eu' : 'Ea');
-  if (c === 'color') S.people[el.dataset.p].color = el.value;
-  if (c === 'dayStart') S.dayStart = +el.value;
+  if (c === 'due') { el.closest('.pick').querySelector('span').textContent = el.value ? cap(wShort(el.value)) : 'Termen'; return el.form.text.focus({ preventScroll: true }); }
+  if (c === 'goto') { if (!el.value) return; ui.date = el.value; ui.scrolled = false; el.blur(); return render(); }
+  if (c === 'wgoto') { if (!el.value) return; ui.w.date = el.value; el.blur(); return render(); }
   if (c === 'nowork') { ui.an.noWork = el.checked; return render(); }
+  if (c === 'notify') return setNotify(el.checked);
+  if (c === 'monthall') S.monthAll = el.checked;
+  if (c === 'name') S.people[el.dataset.p].name = el.value.trim() || (el.dataset.p === 'a' ? 'El' : 'Ea');
+  if (c === 'dayStart') S.dayStart = +el.value;
   save(); render();
 });
 
@@ -1075,64 +623,62 @@ function exportICS() {
   download(`organizator-${S.scope}.ics`, L.join('\r\n'), 'text/calendar');
 }
 
-/* ---------------- header + render ---------------- */
-const TITLES = { azi: 'Azi', cal: 'Calendar', munca: 'Muncă', rutine: 'Rutine', liste: 'Liste', analiza: 'Analiză', setari: 'Setări' };
-function renderHeader() {
-  $('#title').textContent = TITLES[ui.tab];
-  $('#whoami').innerHTML = `${avatar(me())} ${esc(pname(me()))} <button class="iconbtn gear ${ui.tab === 'setari' ? 'on' : ''}" data-act="tab" data-v="setari" aria-label="Setări">⚙️</button>`;
-  $('#scope').innerHTML = ui.tab === 'setari' ? '' : ui.tab === 'munca' ? [['zi', '📓 Jurnal'], ['luna', '🗓 Lună'], ['proj', '📁 Proiecte']].map(([v, l]) =>
-    `<button class="${ui.w.v === v ? 'on' : ''}" data-act="w-v" data-v="${v}">${l}</button>`).join('') : [['eu', '👤 Doar eu'], ['noi', '👫 Noi doi'], ['comune', '❤️ Comune']].map(([v, l]) =>
-    `<button class="${S.scope === v ? 'on' : ''}" data-act="scope" data-v="${v}">${l}</button>`).join('');
-  let lbl = '';
-  if (ui.tab === 'cal') {
-    const d = pd(ui.date);
-    if (ui.cal === 'zi') lbl = (ui.date === today() ? 'Azi · ' : '') + longDate(ui.date).replace(/^./, c => c.toUpperCase());
-    else if (ui.cal === 'sapt') { const m = mondayOf(ui.date), s = addDays(m, 6); lbl = `${pd(m).getDate()} ${MONTHS[pd(m).getMonth()].slice(0, 3)} – ${pd(s).getDate()} ${MONTHS[pd(s).getMonth()].slice(0, 3)}`; }
-    else lbl = `${MONTHS[d.getMonth()][0].toUpperCase()}${MONTHS[d.getMonth()].slice(1)} ${d.getFullYear()}`;
-  }
-  if (ui.tab === 'munca' && ui.w.v !== 'proj') {
-    const x = pd(ui.w.month), isDay = ui.w.v === 'zi';
-    const l = isDay ? (ui.w.date === today() ? 'Azi · ' : '') + longDate(ui.w.date).replace(/^./, c => c.toUpperCase()) : `${MONTHS[x.getMonth()][0].toUpperCase()}${MONTHS[x.getMonth()].slice(1)} ${x.getFullYear()}`;
-    $('#datenav').innerHTML = `<button class="iconbtn" data-act="w-nav" data-v="-1">‹</button><span class="lbl">${l}</span>
-      <button class="iconbtn" data-act="w-nav" data-v="0">${isDay ? 'Azi' : 'Luna asta'}</button><button class="iconbtn" data-act="w-nav" data-v="1">›</button>`;
-    return;
-  }
-  $('#datenav').innerHTML = ui.tab === 'cal' ? `<button class="iconbtn" data-act="nav" data-v="-1">‹</button>
-    <span class="lbl">${lbl}</span><button class="iconbtn" data-act="nav" data-v="0">Azi</button><button class="iconbtn" data-act="nav" data-v="1">›</button>` : '';
+/* ---------------- render ---------------- */
+const VIEWS = { azi: viewAzi, cal: viewCal, ritm: viewRitm, liste: viewListe, munca: viewMunca, analiza: viewAnaliza, setari: viewSetari };
+/* redesenarea schimbă tot HTML-ul: ținem minte butonul pe care ești și ce ai început să scrii */
+function focusKey() {
+  const a = document.activeElement; if (!a?.dataset?.act) return '';
+  return ['act', 'id', 'date', 'v', 'p', 'i', 'time'].filter(k => a.dataset[k] !== undefined).map(k => `[data-${k}="${CSS.escape(a.dataset[k])}"]`).join('');
 }
+function refocus(key, root = document) { if (key) root.querySelector(key)?.focus({ preventScroll: true }); }
+const draftKey = f => [f.dataset.form, f.dataset.date, f.dataset.proj].join('|');
 
 function render() {
   if (document.body.classList.contains('locked')) return;   // ecranul de intrare în cont
-  const root = document.documentElement.style;
-  root.setProperty('--a', S.people.a.color); root.setProperty('--b', S.people.b.color); root.setProperty('--me', S.people[S.me].color);
-  renderHeader();
-  root.setProperty('--hdr', $('.top').offsetHeight + 'px');
-  $('#main').innerHTML = { azi: viewAzi, cal: viewCal, rutine: viewRutine, liste: viewListe, munca: viewMunca, analiza: viewAnaliza, setari: viewSetari }[ui.tab]();
-  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.v === ui.tab));
-  $('.fab').classList.toggle('hidden', ['setari', 'liste', 'analiza', 'munca'].includes(ui.tab));
+  clearTimeout(settleT); applyPair();
+  const typing = document.activeElement?.matches?.('.addbar input[name=text]') ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+  const key = focusKey(), main = $('#main'), old = $('.addbar form'), draft = old && old.text.value ? { k: draftKey(old), text: old.text.value, due: old.due?.value } : null;
+  renderHeader(); renderTabs();
+  document.documentElement.style.setProperty('--hdr', $('#top').offsetHeight + 'px');
+  main.innerHTML = VIEWS[ui.tab]();
+  const add = $('.addbar form');
+  main.className = (add ? 'hasadd' + (add.classList.contains('addtwo') ? ' two' : '') : '') + (ui.enter ? ' enter' : '');
+  ui.enter = false;
+  if (draft && add && draftKey(add) === draft.k) { add.text.value = draft.text; if (add.due) { add.due.value = draft.due; if (draft.due) add.querySelector('.pick span').textContent = cap(wShort(draft.due)); } }
+  if (!sheet.open) refocus(key);
+  if (typing && draft && add && draftKey(add) === draft.k) { add.text.focus({ preventScroll: true }); add.text.setSelectionRange(...typing); }
+  placeKb();
   if (ui.tab === 'cal' && ui.cal === 'zi' && !ui.scrolled) {
     ui.scrolled = true;
-    const tl = $('#tl'); if (!tl) return;
-    const items = dayItems(ui.date).filter(i => i.s != null);
-    const startH = Math.min(S.dayStart, ...items.map(i => Math.floor(i.s / 60)));
-    const target = ui.date === today() ? nowMin() - 90 : (items[0]?.s ?? 8 * 60) - 30;
-    const y = tl.getBoundingClientRect().top + window.scrollY + (target - startH * 60) * PX - $('.top').offsetHeight - 40;
-    window.scrollTo(0, Math.max(0, y));
+    const tl = $('#tl'), first = dayItems(ui.date).find(i => i.s != null), aim = ui.date === today() ? nowMin() - 90 : (first?.s ?? 8 * 60) - 30;
+    window.scrollTo(0, Math.max(0, tl.getBoundingClientRect().top + window.scrollY + (aim - +tl.dataset.top) * PX - $('#top').offsetHeight - 44));
   }
 }
+wide.addEventListener('change', render);
+
+/* când scrii în câmpul de jos pe telefon, bara dispare și câmpul stă deasupra tastaturii */
+const vv = window.visualViewport;
+function placeKb() {
+  const on = !!document.activeElement?.matches?.('.addbar input[type=text]') && matchMedia('(pointer: coarse)').matches;
+  document.body.classList.toggle('kb', on);
+  if (on && vv) document.documentElement.style.setProperty('--kb', Math.max(0, window.innerHeight - vv.height - vv.offsetTop) + 'px');
+}
+document.addEventListener('focusin', placeKb);
+document.addEventListener('focusout', () => setTimeout(placeKb, 80));
+vv?.addEventListener('resize', placeKb); vv?.addEventListener('scroll', placeKb);
 
 /* ---------------- reminders (while app is open) ---------------- */
 const notified = new Set();
 function checkReminders() {
-  if (document.body.classList.contains('locked') || !S.notify || Notification.permission !== 'granted') return;
+  if (document.body.classList.contains('locked') || !S.notify || !('Notification' in window) || Notification.permission !== 'granted') return;
   const d = today(), n = nowMin();
   dayItems(d, 'eu').forEach(i => {
     if (!i.e.reminder || i.s == null) return;
     const at = i.s - i.e.reminder, key = i.e.id + d;
     if (n >= at && n < i.s && !notified.has(key)) {
       notified.add(key);
-      const body = `${fmtMin(i.s)} · ${i.e.who.map(pname).join(' + ')}`;
-      navigator.serviceWorker?.ready.then(r => r.showNotification(`${icon(i.e)} ${i.e.title}`, { body, tag: key }))
+      const body = `${fmtMin(i.s)}, ${i.shared ? 'împreună' : pname(i.e.who[0])}`;
+      navigator.serviceWorker?.ready.then(r => r.showNotification(i.e.title, { body, tag: key }))
         .catch(() => new Notification(i.e.title, { body }));
     }
   });
@@ -1140,7 +686,7 @@ function checkReminders() {
 
 setInterval(() => {
   checkReminders();
-  const busy = sheet.open || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+  const busy = sheet.open || ui.menu || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
   if (!busy && (ui.tab === 'azi' || ui.tab === 'cal')) render();
 }, 60000);
 window.addEventListener('storage', ev => { if (ev.key === KEY) { S = load(); render(); } });

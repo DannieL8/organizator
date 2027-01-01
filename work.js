@@ -4,7 +4,8 @@
    Intrare: { id, by, date ('' = mai târziu), type: task|event|note, text, time, pri, state: open|done|migrated|cancelled,
               proj, at, mig (de câte ori a fost mutată), to (unde a fost mutată) } */
 
-const WTYPES = { task: ['•', 'Sarcină'], event: ['○', 'Eveniment'], note: ['–', 'Notiță'] };
+const WTYPES = { task: 'Sarcină', event: 'Eveniment', note: 'Notiță' };
+/* culorile nu se mai văd (în aplicație culoarea înseamnă doar persoana), dar rămân salvate pentru versiunile mai vechi */
 const WCOLORS = ['#6366f1', '#14b8a6', '#f59e0b', '#ef4444', '#0ea5e9', '#22c55e', '#a855f7', '#f97316'];
 
 const wAll = () => S.work || (S.work = []);
@@ -24,12 +25,6 @@ function wShort(s) {
   if (s === addDays(t, -1)) return 'ieri';
   const d = pd(s);
   return `${DAYS[d.getDay()].toLowerCase()} ${d.getDate()} ${MONTHS[d.getMonth()].slice(0, 3)}`;
-}
-
-function wGlyph(w) {
-  if (w.type === 'note') return '–';
-  if (w.type === 'event') return '○';
-  return { open: '•', done: '×', migrated: w.to ? '>' : '<', cancelled: '•' }[w.state] || '•';
 }
 
 function mkWork(o) {
@@ -84,45 +79,48 @@ function wAdd(f, raw) {
 }
 
 /* ---------------- vizualizări ---------------- */
+/* semnele de bullet journal, desenate: punct, cerc, liniuță, × și săgeți */
+const SIGN = {
+  dot: '<circle cx="12" cy="12" r="5" fill="currentColor" stroke="none"/>', ring: '<circle cx="12" cy="12" r="5.500"/>', dash: '<path d="M6 12h12"/>',
+  cross: '<path d="m6.500 6.500 11 11M17.500 6.500l-11 11"/>', next: '<path d="m9 6 6.500 6L9 18"/>', later: '<path d="M15 6 8.500 12l6.500 6"/>',
+};
+const sign = (k, s = 24) => `<svg class="sign" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.300" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SIGN[k]}</svg>`;
+const wSign = (w, s) => sign(w.type === 'note' ? 'dash' : w.type === 'event' ? 'ring' : { open: 'dot', done: 'cross', migrated: w.to ? 'next' : 'later', cancelled: 'dot' }[w.state] || 'dot', s);
+const W_SAY = { open: 'deschisă', done: 'făcută', migrated: 'mutată', cancelled: 'ai renunțat la ea' };
+
 function wRow(w, o = {}) {
-  const p = wProj(w.proj);
-  const meta = [];
-  if (o.date) meta.push(wShort(w.date));
-  if (w.state === 'migrated') meta.push(w.to ? `mutată → ${wShort(w.to)}` : 'mutată pe mai târziu');
-  if (w.state === 'cancelled') meta.push('renunțat');
+  const p = wProj(w.proj), meta = [];
+  if (o.date) meta.push(cap(wShort(w.date)));
+  if (w.time) meta.push(w.time);
+  if (p && !o.noProj) meta.push(p.name);
+  if (w.state === 'migrated') meta.push(w.to ? `mutată pe ${wShort(w.to)}` : 'mutată pe mai târziu');
+  if (w.state === 'cancelled') meta.push('ai renunțat la ea');
   if (w.state === 'open' && (w.mig || 0) >= 2) meta.push(`amânată de ${w.mig} ori`);
-  const tag = p && !o.noProj ? `<span class="wproj" style="--c:${p.color}">#${esc(p.name)}</span>` : '';
-  const plan = o.plan && w.type === 'task' && w.state === 'open' && w.date !== today();
-  return `<div class="wrow t-${w.type} s-${w.state}${w.pri ? ' pri' : ''}">
-    <button class="wb" data-act="w-tog" data-id="${w.id}" aria-label="${WTYPES[w.type][1]}: ${w.state === 'done' ? 'făcută' : 'deschisă'}">${wGlyph(w)}</button>
-    <div class="wbody" data-act="w-open" data-id="${w.id}">
-      <div class="wt">${w.pri ? '<b class="star">★</b>' : ''}${w.time ? `<span class="wtime">${w.time}</span>` : ''}${esc(w.text)}</div>
-      ${tag || meta.length ? `<div class="wmeta">${tag}${meta.map(esc).join(' · ')}</div>` : ''}
-    </div>
-    ${o.migrate || plan ? `<button class="iconbtn small" data-act="w-move" data-id="${w.id}" data-to="${today()}">› Azi</button>` : ''}
-    ${o.migrate ? `<button class="x" data-act="w-cancel" data-id="${w.id}" aria-label="Renunț la ea" title="Renunț la ea">×</button>` : ''}
-  </div>`;
+  const move = o.migrate || (o.plan && w.type === 'task' && w.state === 'open' && w.date !== today());
+  return `<div class="wrow t-${w.type} s-${w.state}">
+    <button class="wb" data-act="w-tog" data-id="${w.id}" aria-label="${WTYPES[w.type]}${w.type === 'task' ? ', ' + W_SAY[w.state] : ''}: ${esc(w.text)}">${wSign(w)}</button>
+    <button class="grow" data-act="w-open" data-id="${w.id}"><b>${w.pri ? `<span class="star">${ic('stea', 16, 1.8)}<span class="sr">prioritar</span></span>` : ''}${esc(w.text)}</b>${meta.length ? `<small>${meta.map(esc).join(', ')}</small>` : ''}</button>
+    ${move ? `<button class="pill" data-act="w-move" data-id="${w.id}" data-to="${today()}" aria-label="Mută pe azi: ${esc(w.text)}">Pe azi</button>` : ''}
+    ${o.migrate ? `<button class="ib mut" data-act="w-cancel" data-id="${w.id}" aria-label="Renunț la ea: ${esc(w.text)}">${ic('x', 18, 2)}</button>` : ''}</div>`;
 }
 
-function wAddForm(date, proj = '') {
+/* câmpul de scriere rapidă, mereu jos, deasupra barei */
+function wAddForm(date, proj = '', hint = 'Notează rapid, #proiect') {
   const t = ui.w.type;
-  return `<form class="wadd" data-form="work" ${date === '' ? 'data-date=""' : `data-date="${date}"`} data-proj="${proj}">
-    <div class="wtypes">${Object.entries(WTYPES).map(([k, [g, l]]) =>
-      `<button type="button" class="${t === k ? 'on' : ''}" data-act="w-type" data-v="${k}"><b>${g}</b> ${l}</button>`).join('')}</div>
-    <div class="addrow"><button type="button" class="wpri ${ui.w.pri ? 'on' : ''}" data-act="w-pri" aria-label="Prioritate" aria-pressed="${ui.w.pri}" title="Prioritate">★</button><input type="text" name="text" placeholder="${proj ? 'Adaugă în proiect…' : 'Notează rapid…'}" autocomplete="off" enterkeyhint="done"><button>Adaugă</button></div>
-  </form>`;
+  return `<div class="addbar"><form class="addtwo" data-form="work" data-date="${date}" data-proj="${proj}">
+    <div class="types" role="group" aria-label="Ce notezi">${Object.entries(WTYPES).map(([k, l]) =>
+      `<button type="button" class="${t === k ? 'on' : ''}" aria-pressed="${t === k}" data-act="w-type" data-v="${k}">${sign({ task: 'dot', event: 'ring', note: 'dash' }[k], 22)}${l}</button>`).join('')}</div>
+    <div class="line"><input type="text" name="text" placeholder="${hint}" aria-label="${hint}" autocomplete="off" enterkeyhint="done"><button type="button" class="ib pri ${ui.w.pri ? 'on' : ''}" data-act="w-pri" aria-label="Prioritate" aria-pressed="${ui.w.pri}">${ic('stea', 21)}</button><button class="send" aria-label="Adaugă în jurnal">${ic('plus', 22, 2.3)}</button></div></form></div>`;
 }
 
 function wLegend() {
-  const k = (g, l, c = '') => `<span><b class="${c}">${g}</b>${l}</span>`;
-  return `<details class="card wkey"><summary>🔑 Cum se folosește</summary>
-    <div class="wkeys">${k('•', 'sarcină')}${k('×', 'făcută')}${k('&gt;', 'mutată pe altă zi')}${k('&lt;', 'mutată pe mai târziu')}${k('•', 'la care ai renunțat', 'strike')}${k('○', 'întâlnire, call')}${k('–', 'notiță, idee')}${k('★', 'prioritate')}</div>
-    <div class="hint">Scrii scurt, câte un rând. Atinge simbolul ca să bifezi, textul ca să editezi sau să muți.<br>
-      Mai repede: începe rândul cu <code>-</code> pentru notiță, <code>o</code> pentru întâlnire, <code>*</code> pentru prioritate sau <code>14:30</code> pentru oră. Scrie <code>#nume</code> oriunde ca s-o pui într-un proiect (se creează singur).<br>
-      Dimineața, ce a rămas deschis din zilele trecute apare sus la „De mutat”: o muți pe azi sau renunți la ea.</div>
-  </details>`;
+  const k = (g, l) => `<span>${sign(g, 22)}${l}</span>`;
+  return `<details class="tview"><summary>Cum se folosește${ic('down', 15, 2)}</summary>
+    <div class="keys">${k('dot', 'sarcină')}${k('cross', 'făcută')}${k('ring', 'întâlnire')}${k('dash', 'notiță, idee')}${k('next', 'mutată pe altă zi')}${k('later', 'pe mai târziu')}</div>
+    <div class="hint">Atinge semnul ca să bifezi, textul ca să editezi sau să muți.<br>Mai repede: începe rândul cu <code>-</code> pentru notiță, <code>o</code> pentru întâlnire, <code>*</code> pentru prioritate sau <code>14:30</code> pentru oră. Scrie <code>#nume</code> oriunde ca să pui intrarea într-un proiect. Proiectul se creează singur.</div></details>`;
 }
 
+const wSeg = () => `<div style="margin-top:16px">${segHtml('w-v', [['zi', 'Zi'], ['luna', 'Lună'], ['proj', 'Proiecte']], ui.w.v)}</div>`;
 function viewMunca() {
   if (ui.w.v === 'luna') return wMonthView();
   if (ui.w.v === 'proj') { const p = wProj(ui.w.proj); return p ? wProjView(p) : wProjList(); }
@@ -130,59 +128,38 @@ function viewMunca() {
 }
 
 function wDayView() {
-  const d = ui.w.date, t = today();
-  const items = wDay(d);
-  const tasks = items.filter(w => w.type === 'task' && (w.state === 'open' || w.state === 'done'));
-  const done = tasks.filter(w => w.state === 'done').length;
-  const late = d === t ? wOverdue() : [];
-  return `
-    ${late.length ? `<div class="card wmig"><h2>📥 De mutat din zilele trecute <span class="count">${late.length}</span></h2>
-      <div class="hint" style="margin-bottom:4px">Au rămas deschise. Le muți pe azi sau renunți la ele.</div>
-      ${late.map(w => wRow(w, { date: 1, migrate: 1 })).join('')}
-      ${late.length > 1 ? '<button class="btn ghost" style="width:100%;margin-top:10px" data-act="w-migall">Mută toate pe azi</button>' : ''}</div>` : ''}
-    <div class="card wlog">
-      <h2><span>📓 ${d === t ? 'Azi' : `<span class="cap" style="display:inline-block">${wShort(d)}</span>`}</span>${tasks.length ? ` <span class="count">${done} din ${tasks.length} făcute</span>` : ''}</h2>
-      ${wAddForm(d)}
-      ${items.length ? `<div class="wlist">${items.map(w => wRow(w)).join('')}</div>`
-        : `<div class="empty">${d < t ? 'N-ai notat nimic în ziua asta.' : 'Nimic notat încă. Scrie ce ai de făcut azi, câte un rând.'}</div>`}
-    </div>
-    ${wLegend()}`;
+  const d = ui.w.date, t = today(), items = wDay(d), late = d === t ? wOverdue() : [];
+  const nav = navRow('w-nav', cap(longDate(d)), { prev: 'Ziua dinainte', next: 'Ziua următoare', now: d === t ? '' : 'Azi', pick: `<input type="date" value="${d}" data-change="wgoto" aria-label="Alege data">` });
+  const one = late.length === 1 ? late[0] : null;
+  const carry = one ? `<div class="carry"><button class="grow" data-act="w-open" data-id="${one.id}"><b>${esc(one.text)}</b><small>Rămasă ${one.date === addDays(t, -1) ? 'de ieri' : 'din ' + wShort(one.date)}</small></button>
+      <button class="btn" data-act="w-move" data-id="${one.id}" data-to="${t}">Mută pe azi</button><button class="ib" data-act="w-cancel" data-id="${one.id}" aria-label="Renunț la ea">${ic('x', 20, 2)}</button></div>`
+    : late.length ? `<section><div class="h2"><h2>Rămase din zilele trecute</h2><button class="pill" data-act="w-migall">Toate pe azi</button></div>${late.map(w => wRow(w, { date: 1, migrate: 1 })).join('')}</section>` : '';
+  const tasks = items.filter(w => w.type === 'task' && (w.state === 'open' || w.state === 'done')), done = tasks.filter(w => w.state === 'done').length;
+  return `<div class="narrow">${wSeg()}${nav}${carry}<section style="margin-top:12px">${late.length > 1 ? `<div class="h2"><h2>Azi</h2></div>` : ''}${items.length ? items.map(w => wRow(w)).join('')
+    : `<div class="empty">${d < t ? 'N-ai notat nimic în ziua asta.' : 'Nimic notat încă. Scrie jos ce ai de făcut, câte un rând.'}</div>`}
+    ${tasks.length ? `<div class="hint" style="padding-top:10px">${done} din ${plural(tasks.length, 'sarcină făcută', 'sarcini făcute')}</div>` : ''}</section>${wLegend()}</div>${wAddForm(d)}`;
 }
 
 function wMonthView() {
-  const ref = pd(ui.w.month), y = ref.getFullYear(), m = ref.getMonth();
-  const ym = `${y}-${pad(m + 1)}`, n = new Date(y, m + 1, 0).getDate(), t = today();
-  const mine = wMine();
-  const inM = mine.filter(w => w.date.startsWith(ym));
-  const tk = inM.filter(w => w.type === 'task');
-  const cnt = s => tk.filter(w => w.state === s).length;
-  const stillOpen = tk.filter(w => w.state === 'open' && w.date < t).length;
+  const ref = pd(ui.w.month), y = ref.getFullYear(), m = ref.getMonth(), ym = `${y}-${pad(m + 1)}`, n = new Date(y, m + 1, 0).getDate(), t = today();
+  const mine = wMine(), inM = mine.filter(w => w.date.startsWith(ym)), tk = inM.filter(w => w.type === 'task'), cnt = s => tk.filter(w => w.state === s).length;
+  const left = tk.filter(w => w.state === 'open' && w.date < t).length;
   const later = mine.filter(w => w.date === '' && w.state === 'open' && w.type === 'task').sort((a, b) => b.pri - a.pri || a.at - b.at);
   const days = [];
   for (let k = 1; k <= n; k++) {
     const d = `${ym}-${pad(k)}`, its = inM.filter(w => w.date === d).sort((a, b) => a.at - b.at);
     if (!its.length && d !== t) continue;
-    const dd = pd(d), done = its.filter(w => w.type === 'task' && w.state === 'done').length;
-    const open = its.filter(w => w.type === 'task' && w.state === 'open').length;
-    const show = its.filter(w => w.type === 'event' || w.pri).slice(0, 2);
-    const lead = show.length ? show : its.filter(w => w.state !== 'migrated').slice(0, 1);
-    days.push(`<button class="wmday ${d === t ? 'today' : ''}" data-act="w-day" data-date="${d}">
-      <span class="dn"><b>${k}</b>${DAYS[dd.getDay()]}</span>
-      <span class="dt">${lead.length ? lead.map(w => `${wGlyph(w)} ${w.time ? w.time + ' ' : ''}${esc(w.text)}`).join('<br>') : '<span class="muted">nimic notat</span>'}</span>
-      <span class="dc">${done ? `<i class="ok">×${done}</i>` : ''}${open ? `<i>•${open}</i>` : ''}</span></button>`);
+    const done = its.filter(w => w.type === 'task' && w.state === 'done').length, open = its.filter(w => w.type === 'task' && w.state === 'open').length;
+    const show = its.filter(w => w.type === 'event' || w.pri).slice(0, 2), lead = show.length ? show : its.filter(w => w.state !== 'migrated').slice(0, 1);
+    days.push(`<button class="day1" data-act="w-day" data-date="${d}"><span class="l"><b>${k}</b>${DAYS[pd(d).getDay()]}</span>
+      <span class="m">${lead.length ? lead.map(w => `<span>${wSign(w, 18)}<span>${w.time ? w.time + ' ' : ''}${esc(w.text)}</span></span>`).join('') : '<span class="muted">nimic notat</span>'}</span>
+      <span class="c">${done ? plural(done, 'făcută', 'făcute') : ''}${done && open ? '<br>' : ''}${open ? plural(open, 'deschisă', 'deschise') : ''}</span></button>`);
   }
-  return `
-    <div class="card"><div class="stats wstats">
-      <div class="stat" style="--c:var(--${me()})"><b>${cnt('done')}</b><span>sarcini făcute</span></div>
-      <div class="stat" style="--c:var(--muted)"><b>${cnt('migrated')}</b><span>mutate</span></div>
-      <div class="stat" style="--c:var(--muted)"><b>${cnt('cancelled')}</b><span>renunțate</span></div>
-      <div class="stat" style="--c:var(--danger)"><b>${stillOpen}</b><span>rămase în urmă</span></div>
-    </div></div>
-    <div class="card"><h2>🗓 Zilele lunii</h2>
-      ${days.length ? days.join('') : '<div class="empty">Nimic notat luna asta.</div>'}</div>
-    <div class="card"><h2>📌 Mai târziu <span class="count">fără dată</span></h2>
-      ${wAddForm('')}
-      ${later.length ? later.map(w => wRow(w, { plan: 1 })).join('') : '<div class="empty">Aici pui ce vrei să faci cândva, fără o zi anume. Le muți pe azi când te apuci.</div>'}</div>`;
+  const st = (v, l) => `<div><b>${v}</b><span>${l}</span></div>`;
+  return `<div class="narrow">${wSeg()}${navRow('w-nav', `${cap(MONTHS[m])} ${y}`, { prev: 'Luna dinainte', next: 'Luna următoare', now: ym === t.slice(0, 7) ? '' : 'Luna asta' })}
+    ${tk.length ? `<div class="stats">${st(cnt('done'), 'sarcini făcute')}${st(left, 'rămase în urmă')}${st(cnt('migrated'), 'mutate')}${st(cnt('cancelled'), 'la care ai renunțat')}</div>` : ''}
+    <section><div class="h2"><h2>Zilele lunii</h2></div>${days.length ? days.join('') : '<div class="empty">Nimic notat luna asta.</div>'}</section>
+    <section><div class="h2"><h2>Mai târziu</h2><span class="r">fără dată</span></div>${later.length ? later.map(w => wRow(w, { plan: 1 })).join('') : '<div class="empty">Aici pui ce vrei să faci cândva. Le muți pe azi când te apuci.</div>'}</section></div>${wAddForm('', '', 'Pentru mai târziu')}`;
 }
 
 function wProjStats(p) {
@@ -192,84 +169,52 @@ function wProjStats(p) {
 
 function wProjList() {
   const ps = wMyProj().sort((a, b) => a.at - b.at), act = ps.filter(p => !p.archived), arch = ps.filter(p => p.archived);
-  const card = p => {
-    const s = wProjStats(p), tot = s.open + s.done;
-    return `<button class="wpcard" style="--c:${p.color}" data-act="w-proj" data-id="${p.id}">
-      <span class="nm">#${esc(p.name)}</span>
-      <span class="muted small">${tot ? `${s.done} din ${tot} făcute` : s.other ? `${s.other} ${s.other === 1 ? 'notiță sau întâlnire' : 'notițe și întâlniri'}` : 'gol'}${s.open ? ` · ${s.open} deschise` : ''}</span>
-      <span class="pbar"><i style="width:${tot ? Math.round(s.done / tot * 100) : 0}%"></i></span></button>`;
-  };
-  return `<div class="card"><h2>📁 Proiecte</h2>
-      <form class="addrow" data-form="wproj"><input type="text" name="text" placeholder="Proiect nou (ex. Client X, Lansare)…" autocomplete="off"><button>Adaugă</button></form>
-      ${act.length ? `<div class="wpgrid">${act.map(card).join('')}</div>` : '<div class="empty">Un proiect strânge la un loc tot ce ține de un client sau de o temă. Poți crea unul și scriind <code>#nume</code> într-o intrare.</div>'}
-    </div>
-    ${arch.length ? `<details class="card"><summary class="muted">Arhivate (${arch.length})</summary><div class="wpgrid" style="margin-top:10px">${arch.map(card).join('')}</div></details>` : ''}`;
+  const row = p => { const s = wProjStats(p), tot = s.open + s.done;
+    return `<button class="proj" data-act="w-proj" data-id="${p.id}"><b>${esc(p.name)}</b><small>${tot ? `${s.done} din ${tot} făcute${s.open ? `, ${plural(s.open, 'deschisă', 'deschise')}` : ''}` : s.other ? plural(s.other, 'notiță sau întâlnire', 'notițe și întâlniri') : 'Gol'}</small>${tot ? `<span class="meter"><i style="width:${s.done / tot * 100}%"></i></span>` : ''}</button>`; };
+  return `<div class="narrow">${wSeg()}<section>${act.length ? act.map(row).join('') : '<div class="empty">Un proiect strânge la un loc tot ce ține de un client sau de o temă. Poți crea unul și scriind <code>#nume</code> într-o intrare.</div>'}</section>
+    ${arch.length ? `${fold('arch', plural(arch.length, 'arhivat', 'arhivate'))}${ui.fold.arch ? arch.map(row).join('') : ''}` : ''}</div>
+    <div class="addbar"><form class="addone" data-form="wproj"><input type="text" name="text" placeholder="Proiect nou" aria-label="Proiect nou" autocomplete="off" enterkeyhint="done" maxlength="60"><button class="send" aria-label="Creează proiectul">${ic('plus', 22, 2.3)}</button></form></div>`;
 }
 
 function wProjView(p) {
-  const its = wMine().filter(w => w.proj === p.id && w.state !== 'migrated');
-  const ord = (a, b) => (a.date || '0').localeCompare(b.date || '0') || b.pri - a.pri || a.at - b.at;
-  const open = its.filter(w => w.type === 'task' && w.state === 'open').sort(ord);
-  const notes = its.filter(w => w.type !== 'task').sort((a, b) => b.at - a.at);
-  const closed = its.filter(w => w.type === 'task' && w.state !== 'open').sort((a, b) => b.at - a.at);
-  return `<button class="iconbtn" style="margin-bottom:10px" data-act="w-proj" data-id="">‹ Proiecte</button>
-    <div class="card" style="border-top:4px solid ${p.color}">
-      <h2><span>#${esc(p.name)}${p.archived ? ' <span class="tag">arhivat</span>' : ''}</span>
-        <span style="display:flex;gap:6px"><button class="iconbtn small" data-act="w-prename" data-id="${p.id}">✏️</button>
-        <button class="iconbtn small" data-act="w-parch" data-id="${p.id}">${p.archived ? 'Scoate din arhivă' : 'Arhivează'}</button>
-        <button class="iconbtn small" data-act="w-pdel" data-id="${p.id}" aria-label="Șterge proiectul">🗑</button></span></h2>
-      ${wAddForm('', p.id)}
-      <div class="hint" style="margin:-4px 0 6px">Ce adaugi aici nu are dată. Apasă „› Azi” când te apuci de ea.</div>
-      ${open.length ? open.map(w => wRow(w, { date: 1, noProj: 1, plan: 1 })).join('') : '<div class="empty">Nicio sarcină deschisă.</div>'}
-    </div>
-    ${notes.length ? `<div class="card"><h2>Notițe și întâlniri <span class="count">${notes.length}</span></h2>${notes.map(w => wRow(w, { date: 1, noProj: 1 })).join('')}</div>` : ''}
-    ${closed.length ? `<details class="card"><summary class="muted">Făcute și renunțate (${closed.length})</summary>${closed.map(w => wRow(w, { date: 1, noProj: 1 })).join('')}</details>` : ''}`;
+  const its = wMine().filter(w => w.proj === p.id && w.state !== 'migrated'), ord = (a, b) => (a.date || '0').localeCompare(b.date || '0') || b.pri - a.pri || a.at - b.at;
+  const open = its.filter(w => w.type === 'task' && w.state === 'open').sort(ord), notes = its.filter(w => w.type !== 'task').sort((a, b) => b.at - a.at);
+  const closed = its.filter(w => w.type === 'task' && w.state !== 'open').sort((a, b) => b.at - a.at), o = { date: 1, noProj: 1 };
+  return `<div class="narrow"><button class="back" style="margin-top:8px" data-act="w-proj" data-id="">${ic('left', 20, 2.2)}Proiecte</button><h2 class="pageh">${esc(p.name)}</h2>${p.archived ? '<div class="hint">Arhivat</div>' : ''}
+    <section>${open.length ? open.map(w => wRow(w, { ...o, plan: 1 })).join('') : '<div class="empty">Nicio sarcină deschisă. Ce adaugi aici nu are dată, o muți pe azi când te apuci de ea.</div>'}</section>
+    ${notes.length ? `<section><div class="h2"><h2>Notițe și întâlniri</h2></div>${notes.map(w => wRow(w, o)).join('')}</section>` : ''}
+    ${closed.length ? `${fold('closed', plural(closed.length, 'încheiată', 'încheiate'))}${ui.fold.closed ? closed.map(w => wRow(w, o)).join('') : ''}` : ''}
+    <div class="actions"><button class="btn soft" data-act="w-prename" data-id="${p.id}">${ic('edit', 19)}Redenumește</button><button class="btn soft" data-act="w-parch" data-id="${p.id}">${ic('arhiva', 19)}${p.archived ? 'Scoate din arhivă' : 'Arhivează'}</button>
+      <button class="btn red" data-act="w-pdel" data-id="${p.id}">${ic('gunoi', 19)}Șterge</button></div></div>${wAddForm('', p.id, 'Adaugă în proiect')}`;
 }
 
-/* cardul de pe „Azi” */
+/* pe „Azi”: ce a rămas deschis în jurnal */
 function wAziCard() {
   if (!wMine().length) return '';
-  const its = wDay(today()).filter(w => w.state === 'open' && w.type !== 'note');
-  const late = wOverdue().length;
-  return `<div class="card"><h2>💼 Muncă azi <button class="iconbtn small" data-act="w-go">Jurnal</button></h2>
-    ${late ? `<button class="wlate" data-act="w-go">📥 ${late} ${late === 1 ? 'sarcină rămasă' : 'sarcini rămase'} din zilele trecute</button>` : ''}
-    ${its.length ? its.map(w => wRow(w)).join('') : '<div class="empty">Nimic deschis pentru azi.</div>'}</div>`;
+  const its = wDay(today()).filter(w => w.state === 'open' && w.type !== 'note'), late = wOverdue().length;
+  if (!its.length && !late) return '';
+  return `<section><div class="h2"><h2>Din jurnal</h2><button class="r" data-act="w-go">Doar tu${ic('right', 16, 2)}</button></div>${its.map(w => wRow(w)).join('')}
+    ${late ? `<button class="goto" data-act="w-go"><span>${late === 1 ? 'O sarcină rămasă' : `${late} sarcini rămase`} din zilele trecute</span>${ic('right', 18, 2)}</button>` : ''}</section>`;
 }
 
 /* ---------------- foaia de detalii ---------------- */
 function wSheet(id) {
   const w = wFind(id); if (!w) return;
-  const ps = wMyProj().filter(p => !p.archived || p.id === w.proj);
-  const isTask = w.type === 'task';
-  const hist = [];
+  const ps = wMyProj().filter(p => !p.archived || p.id === w.proj), hist = [], b = (act, v, i, l) => `<button class="btn soft" data-act="${act}" data-id="${w.id}" ${v}>${i}${l}</button>`;
   if (w.mig) hist.push(`Mutată de ${w.mig} ${w.mig === 1 ? 'dată' : 'ori'}`);
   if (w.state === 'migrated') hist.push(w.to ? `Copia e pe ${wShort(w.to)}` : 'Copia e la „Mai târziu”');
-  openSheet(`
-    <form data-form="wedit" data-id="${w.id}">
-      <div class="sheet-h"><h3><span class="wglyph">${wGlyph(w)}</span> ${WTYPES[w.type][1]}</h3><button type="button" class="x" data-act="close">×</button></div>
-      <div class="field"><textarea name="text" rows="2" required>${esc(w.text)}</textarea></div>
-      <div class="field"><div class="chips">${Object.entries(WTYPES).map(([k, [g, l]]) =>
-        `<label><input type="radio" name="type" value="${k}" ${w.type === k ? 'checked' : ''}><span><b>${g}</b> ${l}</span></label>`).join('')}
-        <label style="--c:#f59e0b"><input type="checkbox" name="pri" ${w.pri ? 'checked' : ''}><span>★ Prioritate</span></label></div></div>
-      <div class="field"><div class="lab">Când</div>
-        <div class="inline"><input type="date" name="date" value="${w.date}"><input type="time" name="time" value="${w.time}" style="max-width:120px"></div>
-        <div class="hint" style="margin-top:4px">Fără dată = „Mai târziu”. Ora e opțională.</div></div>
-      <div class="field"><div class="lab">Proiect</div>
-        <select name="proj"><option value="">Fără proiect</option>${ps.map(p => `<option value="${p.id}" ${w.proj === p.id ? 'selected' : ''}>#${esc(p.name)}</option>`).join('')}</select></div>
-      ${hist.length ? `<div class="hint" style="margin-bottom:10px">↻ ${hist.join(' · ')}</div>` : ''}
-      <button class="btn" style="width:100%">Salvează</button>
-    </form>
-    ${isTask && w.state !== 'migrated' ? `<div class="actions">
-      ${w.state === 'open' ? `<button class="btn ghost" data-act="w-set" data-id="${w.id}" data-v="done">× Făcută</button>
-        <button class="btn ghost" data-act="w-move" data-id="${w.id}" data-to="${addDays(w.date && w.date > today() ? w.date : today(), 1)}" data-sheet="1">› Mâine</button>
-        <button class="btn ghost" data-act="w-move" data-id="${w.id}" data-to="" data-sheet="1">‹ Mai târziu</button>`
-        : `<button class="btn ghost" data-act="w-set" data-id="${w.id}" data-v="open">↺ Redeschide</button>`}
-      ${w.state === 'open' ? `<button class="btn ghost" data-act="w-set" data-id="${w.id}" data-v="cancelled">Renunț la ea</button>` : ''}
-    </div>` : ''}
-    <div class="actions">
-      <button class="btn ghost" data-act="w-cal" data-id="${w.id}">📅 Pune în calendar</button>
-      <button class="btn danger" data-act="w-del" data-id="${w.id}">🗑 Șterge</button>
-    </div>`);
+  const next = addDays(w.date && w.date > today() ? w.date : today(), 1);
+  openSheet(`<form data-form="wedit" data-id="${w.id}"><div class="sbar"><button type="button" class="txt ink" data-act="close">Renunță</button><button class="btn">Salvează</button></div>
+      <label class="fld" style="margin-top:4px"><span class="lab">Ce notezi</span><textarea class="in" name="text" rows="2" required>${esc(w.text)}</textarea></label>
+      <div class="fld"><div class="chips">${Object.entries(WTYPES).map(([k, l]) => `<label><input type="radio" name="type" value="${k}" ${w.type === k ? 'checked' : ''}><span>${sign({ task: 'dot', event: 'ring', note: 'dash' }[k], 20)}${l}</span></label>`).join('')}
+        <label><input type="checkbox" name="pri" ${w.pri ? 'checked' : ''}><span>${ic('stea', 19)}Prioritate</span></label></div></div>
+      <div class="two"><label class="fld"><span class="lab">Ziua</span><input class="in" type="date" name="date" value="${w.date}"></label><label class="fld"><span class="lab">Ora (opțional)</span><input class="in" type="time" name="time" value="${w.time}"></label></div>
+      <p class="hint" style="margin-top:6px">Fără zi, intrarea stă la „Mai târziu”.</p>
+      <label class="fld"><span class="lab">Proiect</span><select class="in" name="proj"><option value="">Fără proiect</option>${ps.map(p => `<option value="${p.id}" ${w.proj === p.id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></label>
+      ${hist.length ? `<p class="hint" style="margin-top:12px">${hist.join('. ')}.</p>` : ''}</form>
+    <div class="actions">${w.type === 'task' && w.state === 'open' ? b('w-set', 'data-v="done"', sign('cross', 20), 'Făcută') + b('w-move', `data-to="${next}" data-sheet="1"`, sign('next', 20), cap(wShort(next))) + b('w-move', 'data-to="" data-sheet="1"', sign('later', 20), 'Mai târziu') + b('w-set', 'data-v="cancelled"', ic('x', 19, 2), 'Renunț la ea')
+      : w.type === 'task' && w.state !== 'migrated' ? b('w-set', 'data-v="open"', ic('inapoi', 19), 'Redeschide') : ''}
+      ${b('w-cal', '', ic('cal', 19), 'Pune în calendar')}<button class="btn red" data-act="w-del" data-id="${w.id}">${ic('gunoi', 19)}Șterge</button></div>`);
 }
 
 function wSaveSheet(f) {
@@ -293,7 +238,7 @@ const WORK_ACT = {
   'w-day': d => { ui.w.v = 'zi'; ui.w.date = d.date; window.scrollTo(0, 0); },
   'w-type': (d, el) => {
     ui.w.type = d.v;
-    el.parentElement.querySelectorAll('[data-act="w-type"]').forEach(b => b.classList.toggle('on', b === el));
+    el.parentElement.querySelectorAll('[data-act="w-type"]').forEach(b => { b.classList.toggle('on', b === el); b.setAttribute('aria-pressed', b === el); });
     el.closest('form').querySelector('input[name=text]').focus();
     return false;
   },

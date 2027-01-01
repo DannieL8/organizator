@@ -210,11 +210,11 @@ sheet.addEventListener('close', () => { if (renderLater) { renderLater = false; 
 /* ---------- UI în Setări ---------- */
 function syncStatusText() {
   const n = Object.keys(SS.pending || {}).length;
-  if (SS.err) return '⚠️ ' + SS.err;
-  if (n) return `⏳ ${n} modificări de trimis`;
-  if (!SS.lastOk) return 'se conectează…';
+  if (SS.err) return SS.err;
+  if (n) return n === 1 ? 'o modificare de trimis' : `${n} modificări de trimis`;
+  if (!SS.lastOk) return 'Se conectează…';
   const s = Math.round((Date.now() - SS.lastOk) / 1000);
-  return `✓ sincronizat ${s < 10 ? 'acum' : s < 60 ? `acum ${s} s` : `acum ${Math.round(s / 60)} min`}`;
+  return `Sincronizat ${s < 10 ? 'acum' : s < 60 ? `acum ${s} s` : `acum ${Math.round(s / 60)} min`}`;
 }
 function renderSyncStatus() { const el = document.getElementById('syncStatus'); if (el) el.textContent = syncStatusText(); }
 
@@ -225,10 +225,10 @@ Object.assign(ACT, {
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 function installCard() {
   if (isStandalone()) return '';
-  return `<div class="card"><h2>📲 Pune aplicația pe telefon</h2><div class="hint">
-    <b>iPhone (Safari):</b> Partajează → Adaugă pe ecranul principal.<br>
-    <b>Android (Chrome):</b> meniul ⋮ → Adaugă pe ecranul de pornire / Instalează aplicația.<br>
-    Apoi o deschizi de pe ecran ca pe orice aplicație, pe tot ecranul, și merge și fără internet. Prima dată intri în cont și acolo.</div></div>`;
+  return `<section><div class="h2"><h2>Pune aplicația pe telefon</h2></div><p class="hint" style="margin-top:8px">
+    <b>iPhone, în Safari:</b> Partajează, apoi Adaugă pe ecranul principal.<br>
+    <b>Android, în Chrome:</b> meniul cu trei puncte, apoi Instalează aplicația.<br>
+    Se deschide pe tot ecranul și merge și fără internet. Prima dată intri în cont și acolo.</p></section>`;
 }
 
 /* pornire + verificare periodică cât timp aplicația e deschisă */

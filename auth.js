@@ -66,7 +66,7 @@ function lock(view, msg = '') {
   document.body.classList.add('locked');
   if (sheet.open) closeSheet();
   $('#main').innerHTML = '';
-  gateEl().innerHTML = `<div class="gate-box"><img src="icon.svg" alt="" width="64" height="64"><h1>Organizator</h1>${GATE[view]()}</div>`;
+  gateEl().innerHTML = `<div class="gate">${venn(84)}<h1>Organizator</h1>${GATE[view]()}</div>`;
   window.scrollTo(0, 0);
 }
 function unlock() {
@@ -76,41 +76,41 @@ function unlock() {
 }
 const gateNote = () => `<div class="gate-msg" role="alert">${esc(gateMsg)}</div>`;
 const invited = () => localStorage.getItem(AUTH.invite) || '';
-const field = (lab, attrs) => `<label class="field"><span class="lab">${lab}</span><input ${attrs} required></label>`;
+const field = (lab, attrs) => `<label class="fld"><span class="lab">${lab}</span><input class="in" ${attrs} required></label>`;
 
 const GATE = {
-  login: () => `<p class="hint">${invited() ? 'Ai o invitație la un planificator comun 💜 Intră în cont ca s-o folosești.' : 'Intră ca să-ți vezi planurile.'}</p>
-    <form class="card" data-form="login">
+  login: () => `<p class="hint">${invited() ? 'Ai o invitație la un planificator comun. Intră în cont ca s-o folosești.' : 'Intră ca să-ți vezi planurile.'}</p>
+    <form data-form="login">
       ${field('Email', 'type="email" name="email" autocomplete="username" inputmode="email" autocapitalize="off"')}
       ${field('Parola', 'type="password" name="password" autocomplete="current-password"')}
-      ${gateNote()}<button class="btn wide">Intră în cont</button>
+      ${gateNote()}<button class="btn wide tall">Intră în cont</button>
     </form>
     <button class="linkbtn" data-act="gate" data-v="signup">Nu ai cont? <b>Creează unul</b></button>
     <button class="linkbtn" data-act="forgot">Ai uitat parola?</button>`,
-  signup: () => `<p class="hint">${invited() ? 'Ai fost invitat(ă) la un planificator comun 💜 Fă-ți un cont și vă conectăm.' : 'Fă-ți un cont. Planurile tale le vezi doar tu și persoana pe care o inviți.'}</p>
-    <form class="card" data-form="signup">
+  signup: () => `<p class="hint">${invited() ? 'Ai o invitație la un planificator comun. Fă-ți un cont și vă conectăm.' : 'Fă-ți un cont. Planurile tale le vezi doar tu și persoana pe care o inviți.'}</p>
+    <form data-form="signup">
       ${field('Email', 'type="email" name="email" autocomplete="username" inputmode="email" autocapitalize="off"')}
       ${field('Parola (minim 8 caractere)', 'type="password" name="password" autocomplete="new-password" minlength="8"')}
-      ${gateNote()}<button class="btn wide">Creează cont</button>
+      ${gateNote()}<button class="btn wide tall">Creează cont</button>
     </form>
     <button class="linkbtn" data-act="gate" data-v="login">Ai deja cont? <b>Intră în cont</b></button>`,
   start: () => `<p class="hint">Cont creat: <b>${esc(AS.email || '')}</b></p>
-    <form class="card" data-form="create">
+    <form data-form="create">
       <h2>Planificator nou</h2>
       ${field('Numele tău', `type="text" name="mine" autocomplete="given-name" maxlength="30" value="${esc(knownName(me()))}"`)}
       ${field('Numele partenerului', `type="text" name="theirs" autocomplete="off" maxlength="30" value="${esc(knownName(other()))}"`)}
-      ${keepBox()}${gateNote()}<button class="btn wide">Pornește</button>
+      ${keepBox()}${gateNote()}<button class="btn wide tall">Pornește</button>
     </form>
-    <form class="card" data-form="join">
+    <form data-form="join">
       <h2>Ai primit o invitație?</h2>
-      <div class="inline"><input type="text" name="code" placeholder="Lipește linkul sau codul" aria-label="Link sau cod de invitație" autocomplete="off" required><button class="btn ghost" style="flex:0 0 auto">Intră</button></div>
+      <div class="two" style="margin-top:12px"><input class="in" type="text" name="code" placeholder="Lipește linkul sau codul" aria-label="Link sau cod de invitație" autocomplete="off" required><button class="btn soft fix">Intră</button></div>
     </form>
     <button class="linkbtn" data-act="logout">Ieși din cont</button>`,
-  left: () => `<form class="card" data-form="left"><h2>Ai lucruri salvate doar pe dispozitivul ăsta</h2>
-      <div class="hint" style="margin-bottom:10px">Contul tău are deja un planificator. Alege ce facem cu ele.</div>
-      ${keepBox()}<button class="btn wide">Continuă</button></form>`,
-  wait: () => `<div class="card"><div class="hint">${esc(gateMsg || 'Se încarcă planurile…')}</div>
-      ${gateMsg ? '<button class="btn wide" style="margin-top:12px" data-act="retry">Încearcă din nou</button>' : ''}</div>
+  left: () => `<form data-form="left"><h2>Ai lucruri salvate doar pe dispozitivul ăsta</h2>
+      <div class="hint">Contul tău are deja un planificator. Alege ce facem cu ele.</div>
+      ${keepBox()}<button class="btn wide tall">Continuă</button></form>`,
+  wait: () => `<p class="hint" role="status">${esc(gateMsg || 'Se încarcă planurile…')}</p>
+      ${gateMsg ? '<button class="btn wide tall" data-act="retry">Încearcă din nou</button>' : ''}
     ${gateMsg ? '<button class="linkbtn" data-act="logout">Ieși din cont</button>' : ''}`,
 };
 const knownName = p => (['El', 'Ea', 'Eu', 'Soția'].includes(pname(p)) ? '' : pname(p));
@@ -189,7 +189,7 @@ function forgetLocal() {
 Object.assign(ACT, {
   gate: d => { lock(d.v); return false; },
   retry: () => { enter(); return false; },
-  forgot: () => { alert('Dacă ești încă în cont pe alt dispozitiv, deschide acolo Organizator → ⚙️ → Schimbă parola, apoi intră aici cu parola nouă.\n\nDacă nu mai ești în cont nicăieri, parola se poate reseta doar din administrarea aplicației (Supabase).'); return false; },
+  forgot: () => { alert('Dacă ești încă în cont pe alt dispozitiv, atinge acolo butonul cu două cercuri, apoi Setări și „Schimbă parola”. După aceea intră aici cu parola nouă.\n\nDacă nu mai ești în cont nicăieri, parola se poate reseta doar din administrarea aplicației (Supabase).'); return false; },
   logout: async () => {
     if (SS.on) await syncNow();
     const n = Object.keys(SS.pending || {}).length;
@@ -202,27 +202,27 @@ Object.assign(ACT, {
     if (at) authCall('logout?scope=local', {}, { at }).catch(() => {});
   },
   password: () => {
-    openSheet(`<div class="sheet-h"><h3>🔑 Schimbă parola</h3><button class="x" data-act="close">×</button></div>
+    openSheet(`${sheetBar('Schimbă parola')}
       <form data-form="password"><input type="email" value="${esc(AS.email)}" autocomplete="username" readonly hidden>
       ${field('Parola nouă (minim 8 caractere)', 'type="password" name="password" autocomplete="new-password" minlength="8"')}
-      <div class="gate-msg" role="alert"></div><button class="btn wide">Salvează parola</button></form>`);
+      <div class="gate-msg" role="alert"></div><button class="btn wide tall" style="margin-top:16px">Salvează parola</button></form>`);
     return false;
   },
   invite: async () => {
     try {
       const code = await rpc('org_invite');
       const url = (location.protocol === 'https:' ? location.origin + location.pathname : HOME) + '#inv=' + code;
-      openSheet(`<div class="sheet-h"><h3>💌 Invită pe ${esc(pname(other()))}</h3><button class="x" data-act="close">×</button></div>
-        <div class="hint" style="margin-bottom:10px">Trimite linkul doar persoanei potrivite. Merge <b>o singură dată</b> și expiră în 7 zile. Un link nou îl anulează pe cel vechi.</div>
-        <div class="invite"><code>${esc(url)}</code></div>
-        <div class="actions"><button class="btn" data-act="invite-share" data-url="${esc(url)}">📤 Trimite linkul</button>
-        <button class="btn ghost" data-act="invite-copy" data-url="${esc(url)}">📋 Copiază</button></div>`);
+      openSheet(`${sheetBar(`Invită pe ${esc(pname(other()))}`)}
+        <p class="hint" style="margin-bottom:12px">Trimite linkul doar persoanei potrivite. Merge <b>o singură dată</b> și expiră în 7 zile. Un link nou îl anulează pe cel vechi.</p>
+        <div class="link">${esc(url)}</div>
+        <div class="actions"><button class="btn" data-act="invite-share" data-url="${esc(url)}">${ic('trimite', 20)}Trimite linkul</button>
+        <button class="btn soft" data-act="invite-copy" data-url="${esc(url)}">${ic('copie', 20)}Copiază</button></div>`);
     } catch (e) { if (!gone(e)) { alert(errText(e)); if (e.code === 'full') { SS.partner = true; saveSync(); render(); } } }
   },
   'invite-copy': async d => { try { await navigator.clipboard.writeText(d.url); alert('Link copiat.'); } catch { prompt('Copiază linkul:', d.url); } },
   'invite-share': async d => {
     if (!navigator.share) return ACT['invite-copy'](d);
-    try { await navigator.share({ title: 'Organizator', text: 'Hai în planificatorul nostru 💜', url: d.url }); } catch { /* anulat */ }
+    try { await navigator.share({ title: 'Organizator', text: 'Hai în planificatorul nostru', url: d.url }); } catch { /* anulat */ }
   },
 });
 
@@ -262,15 +262,12 @@ document.addEventListener('submit', async ev => {
 /* ieșire sau intrare în cont din alt tab */
 window.addEventListener('storage', ev => { if (ev.key === AUTH.store && (!ev.newValue || (JSON.parse(ev.newValue).uid !== AS.uid))) location.reload(); });
 
-/* ---------- cardul din Setări ---------- */
+/* ---------- contul, în Setări ---------- */
 function accountCard() {
-  const p = esc(pname(other()));
-  return `<div class="card" id="syncCard"><h2>👤 Cont <span class="count" id="syncStatus">${syncStatusText()}</span></h2>
-    <div class="hint" style="margin-bottom:10px">Ești în cont ca <b>${esc(AS.email || '')}</b>.
-      ${SS.partner ? `<br>✓ ${p} e în planificator. Ce schimbă unul apare la celălalt în câteva secunde.` : `<br>${p} nu e încă în planificator.`}</div>
-    ${SS.partner ? '' : `<button class="btn wide" data-act="invite">💌 Invită pe ${p}</button>
-      <div class="hint" style="margin:12px 0 6px">Sau ai primit tu o invitație?</div>
-      <form class="inline" data-form="join"><input type="text" name="code" placeholder="Lipește linkul sau codul" aria-label="Link sau cod de invitație" autocomplete="off" required><button class="btn ghost" style="flex:0 0 auto">Intră</button></form>`}
-    <div class="actions"><button class="btn ghost" data-act="sync-now">↻ Sincronizează</button><button class="btn ghost" data-act="password">🔑 Schimbă parola</button><button class="btn ghost" data-act="logout">Ieși din cont</button></div>
-  </div>`;
+  const p = esc(pname(other())), act = (k, i, l) => `<button class="srow" data-act="${k}">${ic(i)}<span>${l}</span></button>`;
+  return `<section id="syncCard"><div class="h2"><h2>Cont</h2><span class="r" id="syncStatus">${syncStatusText()}</span></div>
+    <div class="srow">${ic('cont')}<span>${esc(AS.email || '')}<small>${SS.partner ? `${p} e în planificator. Ce schimbă unul apare la celălalt în câteva secunde.` : `${p} nu e încă în planificator.`}</small></span></div>
+    ${SS.partner ? '' : `<button class="btn wide tall" style="margin:12px 0" data-act="invite">${ic('scrisoare', 20)}Invită pe ${p}</button>
+      <form data-form="join"><span class="lab">Sau ai primit tu o invitație?</span><div class="two"><input class="in" type="text" name="code" placeholder="Lipește linkul sau codul" aria-label="Link sau cod de invitație" autocomplete="off" required><button class="btn soft fix">Intră</button></div></form>`}
+    ${act('sync-now', 'sync', 'Sincronizează acum')}${act('password', 'cheie', 'Schimbă parola')}${act('logout', 'iesire', 'Ieși din cont')}</section>`;
 }
