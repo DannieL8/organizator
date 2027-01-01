@@ -157,6 +157,12 @@ function repeatText(e) {
   }
 }
 
+/* prima zi în care chiar apare (data de început poate cădea într-o zi nebifată) */
+function firstDate(e) {
+  for (let i = 0; i < 400; i++) { const d = addDays(e.start, i); if (occursOn(e, d)) return d; }
+  return '';
+}
+
 const inScope = (e, scope = S.scope) =>
   scope === 'eu' ? e.who.includes(me()) : scope === 'comune' ? e.who.length === 2 : true;
 
@@ -788,10 +794,19 @@ function showDetail(id, date) {
     </div>`);
 }
 
+/* ce zile apar bifate în editor pentru fiecare fel de repetare */
+function chipDays(type, interval, days, start) {
+  if (type === 'weekdays') return [1, 2, 3, 4, 5];
+  if (type === 'daily') return interval > 1 ? [] : [0, 1, 2, 3, 4, 5, 6];
+  if (type === 'weekly') return days?.length ? days : [pd(start).getDay()];
+  return [];
+}
+
 function showEditor(e, isNew) {
   const r = e.repeat;
   const whoChip = p => `<label style="--c:var(--${p})"><input type="checkbox" name="who" value="${p}" ${e.who.includes(p) ? 'checked' : ''}><span>${avatar(p)} ${esc(pname(p))}</span></label>`;
-  const dayChips = [1, 2, 3, 4, 5, 6, 0].map(w => `<label><input type="checkbox" name="days" value="${w}" ${(r.days?.length ? r.days : [pd(e.start).getDay()]).includes(w) ? 'checked' : ''}><span>${DAYS[w]}</span></label>`).join('');
+  const onDays = chipDays(r.type, +r.interval || 1, r.days, e.start);
+  const dayChips = [1, 2, 3, 4, 5, 6, 0].map(w => `<label><input type="checkbox" name="days" value="${w}" data-change="days" aria-label="${DAYS_LONG[w]}" ${onDays.includes(w) ? 'checked' : ''}><span>${DAYS[w]}</span></label>`).join('');
   const endT = e.allDay ? '10:00' : fmtMin((toMin(e.time) + +e.duration) % 1440);
   openSheet(`
     <form id="editor" data-form="event" data-id="${e.id}" data-new="${isNew ? 1 : 0}" class="rt-${r.type} ${e.allDay ? 'is-allday' : ''}">
@@ -802,21 +817,22 @@ function showEditor(e, isNew) {
       <div class="field"><div class="lab">Categorie</div><div class="chips">${Object.entries(CATS).map(([k, [l, ic]]) =>
         `<label><input type="radio" name="cat" value="${k}" ${e.cat === k ? 'checked' : ''}><span>${ic} ${l}</span></label>`).join('')}</div></div>
       <div class="field"><div class="lab">Când</div>
-        <div class="inline"><input type="date" name="start" value="${e.start}" required>
+        <div class="inline"><input type="date" name="start" value="${e.start}" required data-change="rep">
           <div class="chips" style="flex:0 0 auto"><label><input type="checkbox" name="allDay" ${e.allDay ? 'checked' : ''} data-change="allday"><span>Toată ziua</span></label></div></div>
         <div class="inline timefields" style="margin-top:8px ${e.allDay ? ';display:none' : ''}">
           <input type="time" name="time" value="${e.allDay ? '09:00' : e.time}"><span class="muted" style="flex:0">→</span><input type="time" name="end" value="${endT}"></div>
       </div>
       <div class="field"><div class="lab">Se repetă</div>
         <select name="rtype" data-change="rtype">
-          ${[['none', 'Nu'], ['daily', 'Zilnic'], ['weekdays', 'Luni – Vineri'], ['weekly', 'Săptămânal (alegi zilele)'], ['monthly', 'Lunar'], ['yearly', 'Anual']].map(([v, l]) =>
+          ${[['none', 'Nu'], ['daily', 'Zilnic'], ['weekdays', 'Luni – Vineri'], ['weekly', 'Săptămânal, în zilele bifate'], ['monthly', 'Lunar'], ['yearly', 'Anual']].map(([v, l]) =>
             `<option value="${v}" ${r.type === v ? 'selected' : ''}>${l}</option>`).join('')}
         </select>
         <div class="rep-days chips" style="margin-top:8px">${dayChips}</div>
         <div class="rep-more inline" style="margin-top:8px">
-          <span class="small muted rep-iv" style="flex:0 0 auto">La fiecare</span><input class="rep-iv" type="number" name="interval" min="1" max="12" value="${r.interval || 1}" style="max-width:70px">
-          <span class="small muted" style="flex:0 0 auto">până la</span><input type="date" name="until" value="${r.until || ''}">
+          <span class="small muted rep-iv" style="flex:0 0 auto">La fiecare</span><input class="rep-iv" type="number" name="interval" min="1" max="12" value="${r.interval || 1}" data-change="interval" style="max-width:70px">
+          <span class="small muted" style="flex:0 0 auto">până la</span><input type="date" name="until" value="${r.until || ''}" data-change="rep">
         </div>
+        <div class="rep-sum hint" style="margin-top:6px" aria-live="polite"></div>
       </div>
       <div class="field"><div class="lab">Cum o bifez</div><div class="chips">
           <label><input type="radio" name="auto" value="0" ${e.auto ? '' : 'checked'}><span>☑️ Bifez eu când o fac</span></label>
@@ -833,10 +849,43 @@ function showEditor(e, isNew) {
   updateEditorVisibility();
 }
 
+/* lista și zilele bifate spun mereu același lucru, oricare dintre ele se schimbă */
+function syncRepeat(f, from) {
+  const boxes = [...f.querySelectorAll('[name=days]')];
+  const picked = boxes.filter(b => b.checked).map(b => +b.value);
+  const type = f.rtype.value;
+  if (from === 'days') {
+    if (type === 'daily' || type === 'weekdays') f.interval.value = 1;   // „la 2 zile” nu devine „la 2 săptămâni”
+    f.rtype.value = picked.length ? 'weekly' : 'none';
+  } else if (from === 'rtype' || type === 'daily') {
+    const on = chipDays(type, +f.interval.value || 1, picked.length < 7 ? picked : [], f.start.value);
+    boxes.forEach(b => { b.checked = on.includes(+b.value); });
+  }
+}
+
+function readRepeat(f) {
+  const type = f.rtype.value;
+  return {
+    type, interval: Math.max(1, +f.interval.value || 1),
+    days: type === 'weekly' ? [...f.querySelectorAll('[name=days]:checked')].map(b => +b.value) : [],
+    until: type === 'none' ? '' : f.until.value,
+  };
+}
+
+function repeatSummary(f) {
+  const e = { start: f.start.value, repeat: readRepeat(f) };
+  if (e.repeat.type === 'none') return 'Bifează zilele în care se repetă, în orice combinație.';
+  if (!e.start) return '';
+  const first = firstDate(e);
+  if (!first) return '⚠️ Nu apare în nicio zi până la data aleasă.';
+  return `🔁 ${repeatText(e)}${first === e.start ? '' : ` · începe ${longDate(first)}`}`;
+}
+
 function updateEditorVisibility() {
   const f = $('#editor'); if (!f) return;
   const t = f.rtype.value;
-  f.querySelector('.rep-days').style.display = t === 'weekly' ? '' : 'none';
+  f.querySelector('.rep-days').style.display = t === 'monthly' || t === 'yearly' ? 'none' : '';
+  f.querySelector('.rep-sum').textContent = repeatSummary(f);
   f.querySelector('.rep-more').style.display = t === 'none' ? 'none' : '';
   f.querySelectorAll('.rep-iv').forEach(x => { x.style.display = t === 'weekdays' ? 'none' : ''; });
   f.querySelector('.timefields').style.display = f.allDay.checked ? 'none' : '';
@@ -854,15 +903,13 @@ function saveEditor(f) {
     const s = toMin(fd.get('time')), en = toMin(fd.get('end'));
     duration = en > s ? en - s : en + 1440 - s;
   }
-  const rtype = fd.get('rtype');
   const data = {
     title, who: [me(), other()].filter(p => who.includes(p)), cat: fd.get('cat') || 'altele', start: fd.get('start'), allDay,
     time: allDay ? '09:00' : fd.get('time'), duration,
-    repeat: { type: rtype, interval: Math.max(1, +fd.get('interval') || 1), days: rtype === 'weekly' ? fd.getAll('days').map(Number) : [], until: fd.get('until') || '' },
+    repeat: readRepeat(f),
     steps: (fd.get('steps') || '').split('\n').map(x => x.trim()).filter(Boolean),
     reminder: +fd.get('reminder') || 0, notes: (fd.get('notes') || '').trim(), auto: fd.get('auto') === '1',
   };
-  if (rtype === 'weekly' && !data.repeat.days.length) data.repeat.days = [pd(data.start).getDay()];
   if (f.dataset.new === '1') S.events.push(mkEvent({ ...data, id: f.dataset.id }));
   else Object.assign(S.events.find(x => x.id === f.dataset.id), data);
   save(); closeSheet(); render();
@@ -972,7 +1019,10 @@ document.addEventListener('submit', ev => {
 
 document.addEventListener('change', ev => {
   const el = ev.target, c = el.dataset.change; if (!c) return;
-  if (c === 'rtype' || c === 'allday') return updateEditorVisibility();
+  if (['rtype', 'days', 'interval', 'rep', 'allday'].includes(c)) {
+    if (c !== 'rep' && c !== 'allday') syncRepeat(el.form, c);
+    return updateEditorVisibility();
+  }
   if (c === 'name') S.people[el.dataset.p].name = el.value.trim() || (el.dataset.p === 'a' ? 'Eu' : 'Ea');
   if (c === 'color') S.people[el.dataset.p].color = el.value;
   if (c === 'dayStart') S.dayStart = +el.value;

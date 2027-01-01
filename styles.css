@@ -230,6 +230,8 @@ dialog#sheet::backdrop { background: rgb(0 0 0 / .4); }
 .addrow { flex-wrap: wrap; }
 .addrow input[type=text] { flex: 1 1 200px; min-width: 0; }
 .addrow input[type=date] { flex: 1 1 140px; max-width: none !important; }
+.rep-days.chips { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.rep-days.chips span { display: flex; justify-content: center; padding: 9px 0; }
 .rep-more input[type=number] { flex: 0 0 64px; min-width: 64px; }
 .rep-more input[type=date] { flex: 1 1 auto; min-width: 0; }
 .cap::first-letter { text-transform: uppercase; }
