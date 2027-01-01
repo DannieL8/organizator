@@ -8,14 +8,15 @@ const SYNC = {
   store: 'organizator.sync',
   every: 8000,
 };
-let SS = loadSync();          // { space, base: {k: json}, pending: {k: {v, t}}, lastSeq, lastOk, err }
+let SS = loadSync();          // { user, on, partner, base: {k: json}, pending: {k: {v, t}}, lastSeq, lastOk, err }
 let syncBusy = false, syncAgain = false, pushTimer = null;
+let syncEpoch = 0;            // crește la ieșirea din cont: răspunsurile întârziate nu mai ating datele
 
 function loadSync() {
   try { return JSON.parse(localStorage.getItem(SYNC.store)) || {}; } catch { return {}; }
 }
 function saveSync() { localStorage.setItem(SYNC.store, JSON.stringify(SS)); }
-const syncOn = () => !!SS.space;
+const syncOn = () => !!SS.on && signedIn();
 const KNOWN_KEYS = /^(ev|dn|st|tk|sh|wk|wp|cfg):/;
 
 /* ---------- state <-> chei ---------- */
@@ -81,7 +82,7 @@ function unflatten(m, local) {
 
 /* ---------- ce s-a schimbat local ---------- */
 function syncChanged() {
-  if (!syncOn()) return;
+  if (!syncOn() || !localStorage.getItem(AUTH.store)) return;   // ieșit din cont în alt tab
   const cur = flatten(S), now = Date.now();
   const known = k => (k in SS.pending ? JSON.stringify(SS.pending[k].v) : SS.base[k]);
   for (const [k, v] of Object.entries(cur)) {
@@ -99,45 +100,66 @@ function syncChanged() {
 }
 
 /* ---------- rețea ---------- */
-async function rpc(fn, body) {
+async function rpc(fn, body, stale) {
+  const at = await token(stale);
   const r = await fetch(SYNC.url + fn, {
     method: 'POST',
-    headers: { apikey: SYNC.key, 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    headers: { apikey: SYNC.key, Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body || {}),
   });
-  if (!r.ok) throw new Error(`${fn}: ${r.status}`);
-  return r.json();
+  if (r.status === 401 && !stale) return rpc(fn, body, at);
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw Object.assign(new Error(`${fn}: ${r.status}`), { status: r.status, code: d?.message || '' });
+  return d;
+}
+
+/* toate rândurile noi de după `since`, în ordine */
+async function pullSince(since, onRow) {
+  let rows;
+  do {
+    rows = await rpc('org_sync_pull', { p_since: since });
+    for (const r of rows) { since = Math.max(since, r.seq); onRow(r); }
+  } while (rows.length === 5000);
+  return since;
 }
 
 async function syncNow(full = false) {
   if (!syncOn()) return;
   if (syncBusy) { syncAgain = true; return; }
   syncBusy = true;
+  const epoch = syncEpoch, still = () => { if (epoch !== syncEpoch) throw Object.assign(new Error('stopped'), { stopped: true }); };
   try {
     /* 1. trimite ce e nou */
     const sent = Object.entries(SS.pending).map(([k, p]) => ({ k, v: p.v, t: p.t }));
-    for (let i = 0; i < sent.length; i += 1000) await rpc('org_push', { p_space: SS.space, p_rows: sent.slice(i, i + 1000) });
+    for (let i = 0; i < sent.length; i += 1000) { await rpc('org_sync_push', { p_rows: sent.slice(i, i + 1000) }); still(); }
     for (const r of sent) {
       if (SS.pending[r.k] && SS.pending[r.k].t === r.t) { SS.base[r.k] = JSON.stringify(r.v); delete SS.pending[r.k]; }
     }
     /* 2. ia ce au schimbat ceilalți */
-    let since = full ? 0 : Math.max(0, (SS.lastSeq || 0) - 50), changed = false, rows;
-    do {
-      rows = await rpc('org_pull', { p_space: SS.space, p_since: since });
-      for (const r of rows) {
-        since = Math.max(since, r.seq);
-        const p = SS.pending[r.k];
-        if (p && p.t >= r.t) continue;            // modificarea mea e mai nouă
-        if (p) delete SS.pending[r.k];
-        const j = JSON.stringify(r.v);
-        if (SS.base[r.k] !== j) { SS.base[r.k] = j; changed = true; }
-      }
-    } while (rows.length === 5000);
+    const got = [];
+    const since = await pullSince(full ? 0 : Math.max(0, (SS.lastSeq || 0) - 50), r => got.push(r));
+    still();
+    let changed = false;
+    for (const r of got) {
+      const p = SS.pending[r.k];
+      if (p && p.t >= r.t) continue;            // modificarea mea e mai nouă
+      if (p) delete SS.pending[r.k];
+      const j = JSON.stringify(r.v);
+      if (SS.base[r.k] !== j) { SS.base[r.k] = j; changed = true; }
+    }
+    if (!SS.partner && Date.now() - (SS.meAt || 0) > 30000) {
+      const m = await rpc('org_me'); still();
+      SS.meAt = Date.now();
+      if (m && m.partner) { SS.partner = true; if (ui.tab === 'setari') changed = true; }
+    }
     SS.lastSeq = Math.max(SS.lastSeq || 0, since);
     SS.lastOk = Date.now(); SS.err = '';
     if (changed) applyRemote();
     saveSync();
   } catch (e) {
+    if (e.stopped || epoch !== syncEpoch) return;
+    if (gone(e)) return;
+    if (e.code === 'no_space') { SS = {}; saveSync(); enter(); return; }
     SS.err = navigator.onLine ? 'Nu pot ajunge la server. Reîncerc.' : 'Offline. Modificările se trimit când revine internetul.';
     saveSync();
   } finally {
@@ -145,6 +167,26 @@ async function syncNow(full = false) {
     if (ui.tab === 'setari') renderSyncStatus();
     if (syncAgain) { syncAgain = false; syncNow(); }
   }
+}
+
+/* leagă dispozitivul de planificatorul din cont.
+   keep = adaugă în cont și ce era deja pe dispozitiv; names = numele alese la un planificator nou */
+async function startSync(m, keep, names) {
+  if (SS.on && SS.user === AS.uid) {            // același cont ca înainte: continuăm de unde am rămas
+    S.me = m.person; SS.partner = m.partner; saveSync();
+    unlock(); syncChanged(); return syncNow(true);
+  }
+  let loc = structuredClone(keep ? S : { ...blank(), me: S.me, scope: S.scope, notify: S.notify, dayStart: S.dayStart });
+  if (loc.me !== m.person) loc = swapPeople(loc);
+  for (const [p, n] of Object.entries(names || {})) if (n) loc.people[p].name = n;
+  const base = {}, pending = {}, now = Date.now();
+  const lastSeq = await pullSince(0, r => { base[r.k] = JSON.stringify(r.v); });
+  for (const [k, v] of Object.entries(flatten(loc))) if (!(k in base)) pending[k] = { v, t: now };
+  syncEpoch++;
+  SS = { user: AS.uid, on: true, partner: m.partner, base, pending, lastSeq, lastOk: now, err: '' };
+  S = loc; saveSync(); applyRemote();
+  ui.tab = 'azi'; unlock();
+  return syncNow();
 }
 
 /* aplică în aplicație starea de pe server + ce am eu netrimis */
@@ -165,55 +207,7 @@ document.addEventListener('focusout', () => setTimeout(() => {
 }, 200));
 sheet.addEventListener('close', () => { if (renderLater) { renderLater = false; render(); } });
 
-/* ---------- conectare ---------- */
-function syncCreate() {
-  SS = { space: crypto.randomUUID(), base: {}, pending: {}, lastSeq: 0 };
-  saveSync(); syncChanged(); syncNow();
-}
-async function syncJoin(code, who) {
-  const space = (code.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || [])[0];
-  if (!space) { alert('Codul nu e valid.'); return; }
-  const prev = SS;
-  SS = { space: space.toLowerCase(), base: {}, pending: {}, lastSeq: 0 };
-  try {
-    const rows = await rpc('org_pull', { p_space: SS.space, p_since: 0 });
-    if (!rows.length) { SS = prev; alert('Nu am găsit date pentru codul ăsta. Verifică linkul.'); return; }
-  } catch { SS = prev; alert('Nu mă pot conecta. Verifică internetul și încearcă din nou.'); return; }
-  if (who === 'a' || who === 'b') S.me = who;
-  saveSync();
-  await syncNow(true);
-  S.me = who === 'a' || who === 'b' ? who : S.me;
-  localStorage.setItem(KEY, JSON.stringify(S));
-  ui.tab = 'azi'; render();
-  alert('Gata! Telefoanele sunt conectate.');
-}
-function syncLeave() {
-  if (!confirm('Deconectezi telefonul ăsta? Datele rămân pe el, dar nu se mai sincronizează.')) return;
-  SS = {}; saveSync(); render();
-}
-const inviteLink = () => `${location.origin}${location.pathname}#join=${SS.space}&eu=${other()}`;
-
 /* ---------- UI în Setări ---------- */
-function syncCard() {
-  if (!syncOn()) return `<div class="card" id="syncCard"><h2>🔄 Sincronizare între telefoane</h2>
-    <div class="hint" style="margin-bottom:10px">Conectează telefonul tău cu al ${esc(pname(other()))}. Ce adaugă sau bifează unul apare la celălalt în câteva secunde.</div>
-    <button class="btn" style="width:100%" data-act="sync-create">🔗 Conectează telefoanele</button>
-    <div class="hint" style="margin:10px 0 6px">Ai primit un link sau un cod?</div>
-    <form class="inline" data-form="sync-join"><input type="text" name="code" placeholder="Lipește linkul sau codul" autocomplete="off"><button class="btn ghost" style="flex:0 0 auto">Intră</button></form>
-  </div>`;
-  const link = inviteLink();
-  return `<div class="card" id="syncCard"><h2>🔄 Sincronizare <span class="count" id="syncStatus">${syncStatusText()}</span></h2>
-    <div class="hint" style="margin-bottom:8px">Trimite-i ${esc(pname(other()))} linkul de mai jos (WhatsApp, iMessage). Când îl deschide, aplicația îi arată cum s-o instaleze și se conectează la datele voastre.</div>
-    <div class="invite"><code>${esc(link)}</code></div>
-    <div class="actions" style="margin-top:8px">
-      <button class="btn" data-act="sync-share">📤 Trimite linkul</button>
-      <button class="btn ghost" data-act="sync-copy">📋 Copiază</button>
-      <button class="btn ghost" data-act="sync-now">↻ Acum</button>
-    </div>
-    <div class="hint" style="margin-top:8px">🔒 Linkul e cheia voastră: oricine îl are vă vede programul. Nu-l pune public.</div>
-    <div class="actions"><button class="btn ghost" data-act="sync-leave">Deconectează telefonul ăsta</button></div>
-  </div>`;
-}
 function syncStatusText() {
   const n = Object.keys(SS.pending || {}).length;
   if (SS.err) return '⚠️ ' + SS.err;
@@ -225,65 +219,22 @@ function syncStatusText() {
 function renderSyncStatus() { const el = document.getElementById('syncStatus'); if (el) el.textContent = syncStatusText(); }
 
 Object.assign(ACT, {
-  'sync-create': () => { syncCreate(); },
   'sync-now': () => { syncNow(true); return false; },
-  'sync-leave': () => { syncLeave(); return false; },
-  'sync-copy': async () => { try { await navigator.clipboard.writeText(inviteLink()); alert('Link copiat.'); } catch { prompt('Copiază linkul:', inviteLink()); } return false; },
-  'sync-share': async () => {
-    const url = inviteLink();
-    if (navigator.share) { try { await navigator.share({ title: 'Organizator', text: 'Hai să ne sincronizăm calendarul 💜', url }); } catch { /* anulat */ } }
-    else ACT['sync-copy']();
-    return false;
-  },
 });
-document.addEventListener('submit', ev => {
-  if (ev.target.dataset.form !== 'sync-join') return;
-  ev.preventDefault(); ev.stopImmediatePropagation();
-  const code = ev.target.code.value.trim(); if (!code) return;
-  if (!confirm('Datele de pe telefonul ăsta vor fi înlocuite cu cele comune. Continui?')) return;
-  const who = (code.match(/[?&#]eu=([ab])/) || [])[1];
-  syncJoin(code, who);
-}, true);
 
-/* link de invitație: #join=<cod>&eu=b
-   Pe iPhone, aplicația de pe ecranul principal are alt „spațiu” de date decât Safari, așa că acolo
-   arătăm întâi cum se instalează, iar codul se lipește apoi în aplicație. */
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-(function handleJoinLink() {
-  const h = new URLSearchParams(location.hash.slice(1));
-  const code = h.get('join'); if (!code) return;
-  const who = h.get('eu');
-  history.replaceState(null, '', location.pathname);
-  if (SS.space === code.toLowerCase()) return;
-  setTimeout(() => {
-    if (isIOS() && !isStandalone()) return showInstallJoin(code, who);
-    if (confirm(`Te conectezi la calendarul comun${who ? ` ca ${pname(who)}` : ''}?\n\nDatele de pe telefonul ăsta vor fi înlocuite cu cele comune.`)) syncJoin(code, who);
-  }, 300);
-})();
-function showInstallJoin(code, who) {
-  const full = `${code}${who ? '&eu=' + who : ''}`;
-  openSheet(`<div class="sheet-h"><h3>📲 Instalează aplicația</h3><button class="x" data-act="close">×</button></div>
-    <ol class="steps-list">
-      <li>Apasă <b>Copiază codul</b> de mai jos.</li>
-      <li>În Safari apasă <b>Partajează</b> <span class="muted">(pătratul cu săgeată)</span> → <b>Adaugă pe ecranul principal</b> → <b>Adaugă</b>.</li>
-      <li>Deschide <b>Organizator</b> de pe ecranul principal → ⚙️ <b>Setări</b> → lipește codul la „Ai primit un link sau un cod?” → <b>Intră</b>.</li>
-    </ol>
-    <div class="invite"><code>${esc(full)}</code></div>
-    <div class="actions"><button class="btn" data-act="sync-copycode" data-code="${esc(full)}">📋 Copiază codul</button></div>
-    <div class="hint" style="margin-top:8px">Pe iPhone, aplicația de pe ecranul principal își ține datele separat de Safari, de aceea codul se pune în aplicație.</div>`);
-}
-ACT['sync-copycode'] = async d => { try { await navigator.clipboard.writeText(d.code); alert('Cod copiat. Acum adaugă aplicația pe ecranul principal.'); } catch { prompt('Copiază codul:', d.code); } return false; };
 function installCard() {
   if (isStandalone()) return '';
   return `<div class="card"><h2>📲 Pune aplicația pe telefon</h2><div class="hint">
     <b>iPhone (Safari):</b> Partajează → Adaugă pe ecranul principal.<br>
     <b>Android (Chrome):</b> meniul ⋮ → Adaugă pe ecranul de pornire / Instalează aplicația.<br>
-    Apoi o deschizi de pe ecran ca pe orice aplicație, pe tot ecranul, și merge și fără internet.</div></div>`;
+    Apoi o deschizi de pe ecran ca pe orice aplicație, pe tot ecranul, și merge și fără internet. Prima dată intri în cont și acolo.</div></div>`;
 }
 
 /* pornire + verificare periodică cât timp aplicația e deschisă */
-if (syncOn()) { syncChanged(); syncNow(true); }
+if (!signedIn()) lock(invited() ? 'signup' : 'login');
+else if (SS.on && SS.user === AS.uid && !invited()) { unlock(); syncChanged(); syncNow(true); }
+else enter();
 setInterval(() => { if (syncOn() && document.visibilityState === 'visible') syncNow(); }, SYNC.every);
 setInterval(() => { if (ui.tab === 'setari') renderSyncStatus(); }, 5000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncNow(); });

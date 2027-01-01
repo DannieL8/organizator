@@ -1,6 +1,6 @@
 'use strict';
 /* Organizator · Noi doi — calendar comun, rutine și liste pentru un cuplu.
-   Datele stau local (localStorage). Structura e gândită ca să poată fi sincronizată ulterior (ex. Supabase). */
+   Datele stau local (localStorage) și se sincronizează cu contul (sync.js, auth.js). */
 
 const KEY = 'organizator.v1';
 const PX = 1; // pixeli per minut în vizualizarea pe zi
@@ -37,8 +37,9 @@ const ui = { tab: 'azi', cal: 'zi', date: today(), listTab: 'sarcini', scrolled:
 
 function load() {
   try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && s.version === 1) return migrate(s); } catch (e) { /* ignore */ }
-  const s = seed(); localStorage.setItem(KEY, JSON.stringify(s)); return s;
+  const s = blank(); localStorage.setItem(KEY, JSON.stringify(s)); return s;
 }
+function blank() { return { ...seed(), events: [], tasks: [], shop: [], work: [], workProj: [] }; }
 /* o singură dată: munca recurentă devine „se bifează automat” */
 function migrate(s) {
   s.work ||= []; s.workProj ||= [];
@@ -501,11 +502,9 @@ function viewSetari() {
     <input type="color" value="${S.people[p].color}" data-change="color" data-p="${p}" style="max-width:56px;height:42px;padding:2px"></div></div>`;
   return `
     ${typeof installCard === 'function' ? installCard() : ''}
-    ${typeof syncCard === 'function' ? syncCard() : ''}
+    ${accountCard()}
     <div class="card"><h2>👫 Noi doi</h2>${person('a')}${person('b')}
-      <div class="field"><div class="lab">Cine folosește telefonul ăsta?</div>
-        <div class="seg">${['a', 'b'].map(p => `<button class="${S.me === p ? 'on' : ''}" data-act="setme" data-v="${p}">${esc(S.people[p].name)}</button>`).join('')}</div>
-        <div class="hint" style="margin-top:6px">„Doar eu” arată programul acestei persoane. Pe telefonul ei alegeți numele ei.</div></div>
+      <div class="hint">În contul ăsta ești <b>${esc(pname(me()))}</b>: „Doar eu” arată programul tău.</div>
     </div>
     <div class="card"><h2>⏰ Preferințe</h2>
       <div class="toggle"><span>Ziua începe la</span><select data-change="dayStart" style="max-width:110px">${[4, 5, 6, 7, 8].map(h => `<option ${S.dayStart === h ? 'selected' : ''} value="${h}">${pad(h)}:00</option>`).join('')}</select></div>
@@ -522,7 +521,7 @@ function viewSetari() {
         <button class="btn danger" data-act="wipe">🧹 Începe de la zero</button>
         <button class="btn ghost" data-act="reset">Pune datele demo</button>
       </div>
-      <div class="hint" style="margin-top:6px">„Începe de la zero” șterge activitățile, sarcinile și cumpărăturile demo${typeof syncOn === 'function' && syncOn() ? ' — și de pe telefonul celuilalt, pentru că sunteți conectați' : ''}.</div>
+      <div class="hint" style="margin-top:6px">„Începe de la zero” șterge activitățile, sarcinile și cumpărăturile${SS.partner ? ' — și pentru ' + esc(pname(other())) + ', pentru că planificatorul e comun' : ''}.</div>
     </div>`;
 }
 
@@ -929,7 +928,6 @@ const ACT = {
   'shop-done': d => { const s = S.shop.find(x => x.id === d.id); s.done = !s.done; save(); },
   'shop-del': d => { S.shop = S.shop.filter(x => x.id !== d.id); save(); },
   'shop-clear': () => { S.shop = S.shop.filter(s => !s.done); save(); },
-  setme: d => { S.me = d.v; save(); },
   notify: async () => {
     if (S.notify) { S.notify = false; save(); render(); return false; }
     if (!('Notification' in window)) { alert('Browserul nu suportă notificări.'); return false; }
@@ -987,7 +985,7 @@ $('#importFile').addEventListener('change', async ev => {
   try {
     const data = JSON.parse(await file.text());
     if (data.version !== 1 || !Array.isArray(data.events)) throw new Error('format');
-    S = migrate(data); save(); render(); alert('Date restaurate.');
+    const mine = me(); S = migrate(data); if (S.me !== mine) S = swapPeople(S); save(); render(); alert('Date restaurate.');
   } catch { alert('Fișierul nu pare un backup valid.'); }
   ev.target.value = '';
 });
@@ -1054,6 +1052,7 @@ function renderHeader() {
 }
 
 function render() {
+  if (document.body.classList.contains('locked')) return;   // ecranul de intrare în cont
   const root = document.documentElement.style;
   root.setProperty('--a', S.people.a.color); root.setProperty('--b', S.people.b.color); root.setProperty('--me', S.people[S.me].color);
   renderHeader();
@@ -1075,7 +1074,7 @@ function render() {
 /* ---------------- reminders (while app is open) ---------------- */
 const notified = new Set();
 function checkReminders() {
-  if (!S.notify || Notification.permission !== 'granted') return;
+  if (document.body.classList.contains('locked') || !S.notify || Notification.permission !== 'granted') return;
   const d = today(), n = nowMin();
   dayItems(d, 'eu').forEach(i => {
     if (!i.e.reminder || i.s == null) return;

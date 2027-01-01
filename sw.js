@@ -1,6 +1,6 @@
 // Service worker: rețea întâi, cache ca rezervă (aplicația merge și offline).
-const CACHE = 'organizator-v8';
-const ASSETS = ['./', 'index.html', 'styles.css', 'work.js', 'app.js', 'sync.js', 'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'organizator-v9';
+const ASSETS = ['./', 'index.html', 'styles.css', 'work.js', 'app.js', 'auth.js', 'sync.js', 'manifest.webmanifest', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)).then(() => self.skipWaiting()));

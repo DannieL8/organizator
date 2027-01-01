@@ -172,7 +172,7 @@ main { padding: 14px 16px; max-width: 1100px; margin: 0 auto; }
 .whochip { border: 0; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600;
   background: color-mix(in srgb, var(--c) 15%, transparent); color: var(--c); }
 
-input[type=text], input[type=date], input[type=time], input[type=number], select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=date], input[type=time], input[type=number], select, textarea {
   width: 100%; border: 1px solid var(--line); background: var(--bg); border-radius: 10px; padding: 9px 11px; }
 textarea { resize: vertical; min-height: 64px; }
 
@@ -349,3 +349,27 @@ table.t .n { text-align: right; font-variant-numeric: tabular-nums; white-space:
 .pbar { height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--c) 15%, transparent); overflow: hidden; margin-top: 4px; }
 .pbar i { display: block; height: 100%; background: var(--c); border-radius: 99px; }
 .wlate { display: block; width: 100%; text-align: left; border: 1px dashed color-mix(in srgb, #f59e0b 60%, var(--line)); background: color-mix(in srgb, #f59e0b 6%, transparent); color: var(--ink); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px; font-size: 13px; cursor: pointer; }
+
+/* ---------- intrare în cont ---------- */
+#gate { display: none; }
+body.locked { padding-bottom: 0; }
+body.locked .top, body.locked main, body.locked .tabs, body.locked .fab { display: none; }
+body.locked #gate { display: flex; justify-content: center; min-height: 100vh; min-height: 100dvh;
+  padding: calc(env(safe-area-inset-top) + 32px) 16px calc(env(safe-area-inset-bottom) + 24px); }
+.gate-box { width: min(400px, 100%); margin: auto; text-align: center; }
+.gate-box > img { border-radius: 15px; }
+.gate-box h1 { font-size: 26px; margin: 12px 0 4px; letter-spacing: -0.02em; }
+.gate-box h1 + .card { margin-top: 18px; }
+.gate-box > .hint { margin: 0 0 18px; }
+#syncCard .actions .btn { flex: 1 1 auto; white-space: nowrap; }
+.gate-box .card { text-align: left; }
+.gate-box input { font-size: 16px; }
+label.field { display: block; }
+.btn.wide { width: 100%; }
+.btn:disabled { opacity: .55; cursor: default; }
+.gate-msg { color: var(--danger); font-size: 14px; line-height: 1.4; }
+.gate-msg:not(:empty) { margin-bottom: 12px; }
+.linkbtn { display: block; width: 100%; border: 0; background: none; color: var(--muted); font-size: 14px; padding: 11px; }
+.linkbtn b { color: var(--ink); }
+.keep { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; line-height: 1.4; margin-bottom: 14px; }
+.keep input { width: 20px; height: 20px; margin: 0; flex: none; }
