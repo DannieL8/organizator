@@ -35,7 +35,7 @@ const longDate = s => { const d = pd(s); return `${DAYS_LONG[d.getDay()]}, ${d.g
 /* ---------------- state ---------------- */
 let S;
 S = load();
-const ui = { tab: 'azi', cal: 'zi', date: today(), listTab: 'sarcini', scrolled: false, menu: false, back: 'azi', fold: {},
+const ui = { tab: 'azi', cal: 'zi', date: today(), listTab: 'sarcini', scrolled: false, menu: false, back: 'azi', from: 'ritm', fold: {},
   w: { v: 'zi', date: today(), month: today(), proj: null, type: 'task', pri: false }, an: { p: 'sapt', ref: today(), noWork: true } };
 
 function load() {
@@ -236,40 +236,41 @@ const roundNow = () => fmtMin(Math.min(22 * 60, Math.ceil(nowMin() / 30) * 30));
 
 /* ---------------- sheet: detail + editor ---------------- */
 const sheet = $('#sheet');
-function openSheet(html) { $('#sheetBody').innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) sheet.showModal(); sheet.scrollTop = 0; }
+function openSheet(html) { $('#sheetBody').innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) { sheet.showModal(); sheet.focus(); } sheet.scrollTop = 0; }      // focus pe foaie: altfel Safari încercuiește primul buton
 function closeSheet() { sheet.close(); }
 sheet.addEventListener('click', ev => { if (ev.target === sheet) closeSheet(); });
 const sheetBar = (title, left = '') => `<div class="sbar">${left || `<b>${title}</b>`}<button type="button" class="ib" data-act="close" aria-label="Închide">${ic('x', 22, 2)}</button></div>`;
 
 function showDetail(id, date) {
   const e = findEv(id); if (!e) return;
+  const bib = isBib(e);
   const rec = e.repeat.type !== 'none', shared = e.who.length === 2, by = doneBy(e, date), full = by.length === e.who.length, sd = e.stepsDone[date] || [], n = rec ? streak(e) : 0;
   const i = { s: e.allDay ? null : toMin(e.time) }; i.end = i.s == null ? null : i.s + +e.duration;
   const at = `data-id="${e.id}" data-date="${date}"`, line = (k, t) => `<div>${ic(k)}<span>${t}</span></div>`;
   const autoNote = !e.auto ? 'Doar ce bifați intră în analiză.'
     : autoDue(e, date) ? 'S-a bifat singură. Debifeaz-o doar dacă n-ai făcut-o.'
     : `Se bifează singură${e.allDay ? '' : ` la ${fmtMin((toMin(e.time) + +e.duration) % 1440)}`}, dacă n-o debifezi.`;
-  const doneHtml = date > today() ? `<p class="hint fld">${e.auto ? autoNote : 'O puteți bifa începând din ziua ei.'}</p>`
-    : `<div class="fld">${shared ? `<div class="lab">Cine a fost</div><div class="were">${e.who.map(p => `<button class="${by.includes(p) ? 'on' : ''}" data-act="done" ${at} data-p="${p}" data-sheet="1" aria-pressed="${by.includes(p)}">${disc(p, 32)}<span><b>${esc(pname(p))}</b><small>${by.includes(p) ? 'a fost' : 'nebifat'}</small></span>${by.includes(p) ? ic('check', 20, 2.4) : ''}</button>`).join('')}</div>` : ''}
-      <button class="btn wide tall ${full ? 'soft' : ''}" style="margin-top:10px" data-act="done" ${at} data-p="all" data-sheet="1">${full ? (e.auto ? 'N-am făcut-o' : 'Debifează') : `${ic('check', 20, 2.4)}${shared ? 'Am fost amândoi' : 'Am făcut-o'}`}</button>
+  const doneHtml = date > today() && !bib ? `<p class="hint fld">${e.auto ? autoNote : 'O puteți bifa începând din ziua ei.'}</p>`
+    : `<div class="fld">${shared ? `<div class="lab">${bib ? 'Cine a citit' : 'Cine a fost'}</div><div class="were">${e.who.map(p => `<button class="${by.includes(p) ? 'on' : ''}" data-act="done" ${at} data-p="${p}" data-sheet="1" aria-pressed="${by.includes(p)}">${disc(p, 32)}<span><b>${esc(pname(p))}</b><small>${by.includes(p) ? (bib ? 'a citit' : 'a fost') : 'nebifat'}</small></span>${by.includes(p) ? ic('check', 20, 2.4) : ''}</button>`).join('')}</div>` : ''}
+      <button class="btn wide tall ${full ? 'soft' : ''}" style="margin-top:10px" data-act="done" ${at} data-p="all" data-sheet="1">${full ? (e.auto ? 'N-am făcut-o' : 'Debifează') : `${ic('check', 20, 2.4)}${bib ? (shared ? 'Am citit amândoi' : 'Am citit') : shared ? 'Am fost amândoi' : 'Am făcut-o'}`}</button>
       <p class="hint" style="margin-top:8px">${autoNote}</p></div>`;
   openSheet(`${sheetBar('', `<button class="btn soft" data-act="edit" data-id="${e.id}">${ic('edit', 19)}Editează</button>`)}
-    <h3>${esc(e.title)}</h3>
+    <h3>${isBib(e) ? nb(evTitle(e, date)) : esc(e.title)}</h3>
     <div class="meta">
       <div>${disc(whoOf(e), 24)}<span>${shared ? `${esc(whoText(e))}, împreună` : esc(whoText(e))}</span></div>
       ${line('cal', cap(longDate(date)))}
       ${line('ceas', timeRange(i) + (i.s == null ? '' : `, ${dur(+e.duration)}`))}
       ${rec ? line('repeat', repeatText(e) + (e.repeat.until ? `, până pe ${shortDate(e.repeat.until)}` : '')) : ''}
       ${n > 1 ? line('ritm', `${n} la rând bifate${e.who.includes(me()) ? ' de tine' : ''}`) : ''}
-      ${line(CATS[e.cat]?.[1] || 'tag', CATS[e.cat]?.[0] || 'Altele')}
-      ${e.reminder ? line('bell', `Mementou cu ${dur(+e.reminder)} înainte`) : ''}
+      ${bib ? '' : line(CATS[e.cat]?.[1] || 'tag', CATS[e.cat]?.[0] || 'Altele')}
+      ${e.reminder ? line('bell', cap(remText(+e.reminder))) : ''}
       ${e.notes ? `<div>${ic('nota')}<span class="pre">${esc(e.notes)}</span></div>` : ''}
     </div>
     ${e.steps.length ? `<div class="fld"><div class="lab">Pași<span>${sd.length} din ${e.steps.length}</span></div><div class="steps">${e.steps.map((st, k) =>
       `<button class="${sd.includes(k) ? 'on' : ''}" data-act="step" ${at} data-i="${k}" data-sheet="1" aria-pressed="${sd.includes(k)}"><i>${ic('check', 16, 3)}</i>${esc(st)}</button>`).join('')}</div></div>` : ''}
     ${doneHtml}
-    <div class="actions">${rec ? `<button class="btn soft" data-act="skip" ${at}>${ic('sari', 19)}Sari peste ziua asta</button>` : ''}
-      <button class="btn red" data-act="del" data-id="${e.id}">${ic('gunoi', 19)}Șterge${rec ? ' toată seria' : ''}</button></div>`);
+    <div class="actions">${bib ? `<button class="btn soft" data-act="tab" data-v="biblia">${ic('carte', 19)}Vezi tot planul</button>` : `${rec ? `<button class="btn soft" data-act="skip" ${at}>${ic('sari', 19)}Sari peste ziua asta</button>` : ''}
+      <button class="btn red" data-act="del" data-id="${e.id}">${ic('gunoi', 19)}Șterge${rec ? ' toată seria' : ''}</button>`}</div>`);
 }
 const shortDate = s => `${pd(s).getDate()} ${MONTHS[pd(s).getMonth()]}${pd(s).getFullYear() === pd(today()).getFullYear() ? '' : ' ' + pd(s).getFullYear()}`;
 
@@ -419,10 +420,13 @@ function settle(el) {
 }
 const ACT = {
   ...WORK_ACT,
+  ...BIB_ACT,
   menu: () => { ui.menu = !ui.menu; renderHeader(); if (ui.menu) $('#menu button')?.focus({ preventScroll: true }); return false; },
   fold: d => { ui.fold[d.v] = !ui.fold[d.v]; },
   tab: d => {
     if (d.v === 'setari') ui.back = ui.tab === 'setari' ? ui.back : ui.tab;
+    else if (['analiza', 'biblia'].includes(d.v) && !['setari', 'analiza', 'biblia'].includes(ui.tab)) ui.from = ui.tab;   // unde duce „înapoi”
+    if (sheet.open) closeSheet();
     if (d.v === 'cal' && ui.tab === 'cal') ui.date = today();      // a doua atingere: înapoi la azi
     ui.tab = d.v; ui.menu = false; ui.scrolled = false; ui.enter = true; window.scrollTo(0, 0);
   },
@@ -459,10 +463,10 @@ const ACT = {
     return false;
   },
   repmore: (d, el) => { const box = el.nextElementSibling; box.hidden = !box.hidden; el.setAttribute('aria-expanded', !box.hidden); return false; },
-  edit: d => { showEditor(structuredClone(findEv(d.id)), false); return false; },
+  edit: d => { const e = findEv(d.id); if (isBib(e)) showBible(e); else showEditor(structuredClone(e), false); return false; },
   done: (d, el) => {
     const e = findEv(d.id), by = doneBy(e, d.date);
-    if (d.date > today()) return false;
+    if (d.date > today() && !isBib(e)) return false;      // la Biblie poți citi și înainte
     if (!d.p || d.p === 'all') setDone(e, d.date, by.length === e.who.length ? [] : e.who);
     else setDone(e, d.date, by.includes(d.p) ? by.filter(x => x !== d.p) : [...by, d.p]);
     save(); if (d.sheet) { refreshSheet(d); return; }
@@ -493,6 +497,7 @@ const ACT = {
   export: () => { download(`organizator-backup-${today()}.json`, JSON.stringify(S, null, 2), 'application/json'); return false; },
   import: () => { $('#importFile').click(); return false; },
   ics: () => { exportICS(); return false; },
+  'an-week': () => { ui.an.p = 'sapt'; ui.an.ref = today(); ACT.tab({ v: 'analiza' }); },
   anp: d => { ui.an.p = d.v; ui.an.ref = today(); window.scrollTo(0, 0); },
   annav: d => { const n = +d.v; ui.an.ref = n ? shiftRef(ui.an.p, ui.an.ref, n) : today(); },
   reset: () => { if (confirm('Ștergi tot și pui înapoi datele demo?')) { const keep = { me: S.me, scope: S.scope, notify: S.notify }; S = { ...seed(), ...keep }; save(); } },
@@ -540,6 +545,7 @@ document.addEventListener('pointercancel', () => { swipeX = null; });
 document.addEventListener('submit', ev => {
   const f = ev.target; ev.preventDefault();
   if (f.dataset.form === 'event') return saveEditor(f);
+  if (f.dataset.form === 'biblia') return saveBible(f);
   if (f.dataset.form === 'wedit') return wSaveSheet(f);
   const text = (f.text?.value || '').trim(); if (!text) return f.text?.focus();
   if (f.dataset.form === 'task-edit') {
@@ -567,6 +573,7 @@ document.addEventListener('change', ev => {
     if (c === 'time') syncTimes(el.form, el);
     return updateEditorVisibility();
   }
+  if (c === 'btime') { el.previousElementSibling.textContent = el.value || '–'; return; }
   if (c === 'due') { el.closest('.pick').querySelector('span').textContent = el.value ? cap(wShort(el.value)) : 'Termen'; return el.form.text.focus({ preventScroll: true }); }
   if (c === 'goto') { if (!el.value) return; ui.date = el.value; ui.scrolled = false; el.blur(); return render(); }
   if (c === 'wgoto') { if (!el.value) return; ui.w.date = el.value; el.blur(); return render(); }
@@ -594,12 +601,12 @@ function download(name, content, type) {
   a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-function exportICS() {
+function exportICS(list = S.events.filter(e => inScope(e)), name = `organizator-${S.scope}`) {
   const BY = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
   const ie = s => String(s).replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Organizator//Noi doi//RO', 'CALSCALE:GREGORIAN'];
-  S.events.filter(e => inScope(e)).forEach(e => {
+  list.forEach(e => {
     const d = e.start.replace(/-/g, ''), t = e.time.replace(':', '') + '00';
     L.push('BEGIN:VEVENT', `UID:${e.id}@organizator`, `DTSTAMP:${stamp}`);
     if (e.allDay) L.push(`DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${addDays(e.start, 1).replace(/-/g, '')}`);
@@ -613,18 +620,19 @@ function exportICS() {
     }[r.type];
     if (rr) L.push(`RRULE:${rr}${until}`);
     if (e.skip.length) L.push(e.allDay ? `EXDATE;VALUE=DATE:${e.skip.map(x => x.replace(/-/g, '')).join(',')}` : `EXDATE:${e.skip.map(x => x.replace(/-/g, '') + 'T' + t).join(',')}`);
-    L.push(`SUMMARY:${ie((e.who.length === 2 ? '❤ ' : '') + e.title + ' · ' + e.who.map(pname).join(' + '))}`);
+    L.push(isBib(e) ? 'SUMMARY:Biblia' : `SUMMARY:${ie((e.who.length === 2 ? '❤ ' : '') + e.title + ' · ' + e.who.map(pname).join(' + '))}`);
     const desc = [e.notes, e.steps.length ? 'Pași: ' + e.steps.join(', ') : ''].filter(Boolean).join('\n');
     if (desc) L.push(`DESCRIPTION:${ie(desc)}`);
-    if (e.reminder) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${ie(e.title)}`, `TRIGGER:-PT${e.reminder}M`, 'END:VALARM');
+    const rem = +e.reminder || (isBib(e) ? 1 : 0);
+    if (rem) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${ie(e.title)}`, rem === 1 ? 'TRIGGER:PT0M' : `TRIGGER:-PT${rem}M`, 'END:VALARM');
     L.push('END:VEVENT');
   });
   L.push('END:VCALENDAR');
-  download(`organizator-${S.scope}.ics`, L.join('\r\n'), 'text/calendar');
+  download(`${name}.ics`, L.join('\r\n'), 'text/calendar');
 }
 
 /* ---------------- render ---------------- */
-const VIEWS = { azi: viewAzi, cal: viewCal, ritm: viewRitm, liste: viewListe, munca: viewMunca, analiza: viewAnaliza, setari: viewSetari };
+const VIEWS = { azi: viewAzi, cal: viewCal, ritm: viewRitm, liste: viewListe, munca: viewMunca, analiza: viewAnaliza, biblia: viewBiblia, setari: viewSetari };
 /* redesenarea schimbă tot HTML-ul: ținem minte butonul pe care ești și ce ai început să scrii */
 function focusKey() {
   const a = document.activeElement; if (!a?.dataset?.act) return '';
@@ -674,12 +682,13 @@ function checkReminders() {
   const d = today(), n = nowMin();
   dayItems(d, 'eu').forEach(i => {
     if (!i.e.reminder || i.s == null) return;
-    const at = i.s - i.e.reminder, key = i.e.id + d;
-    if (n >= at && n < i.s && !notified.has(key)) {
+    if (isBib(i.e) && bibRead(me(), d)) return;
+    const sharp = +i.e.reminder === 1, at = sharp ? i.s : i.s - i.e.reminder, key = i.e.id + d;      // 1 = la ora ei
+    if (n >= at && n < i.s + (sharp ? 30 : 0) && !notified.has(key)) {
       notified.add(key);
       const body = `${fmtMin(i.s)}, ${i.shared ? 'împreună' : pname(i.e.who[0])}`;
-      navigator.serviceWorker?.ready.then(r => r.showNotification(i.e.title, { body, tag: key }))
-        .catch(() => new Notification(i.e.title, { body }));
+      navigator.serviceWorker?.ready.then(r => r.showNotification(evTitle(i.e, d), { body, tag: key }))
+        .catch(() => new Notification(evTitle(i.e, d), { body }));
     }
   });
 }

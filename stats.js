@@ -62,13 +62,28 @@ const tableView = (head, rows) => `<details class="tview"><summary>Vezi ca tabel
   <tbody>${rows.map(r => `<tr>${r.map((c, k) => `<td class="${k ? 'n' : ''}">${c}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
 
 /* coloane: [{ l: etichetă, v: minute, t: numele întreg }]; c = culoarea (g, a sau b) */
-function columns(data, c, say) {
-  const max = niceMax(Math.max(...data.map(x => x.v)) / 60), H = 144, top = Math.max(...data.map(x => x.v)), all = c !== 'g' && data.length <= 8;
+function columns(data, c, say, H = 144) {
+  const max = niceMax(Math.max(...data.map(x => x.v)) / 60), top = Math.max(...data.map(x => x.v)), all = c !== 'g' && data.length <= 8;
   return `<div role="img" aria-label="${esc(say)}: ${data.map(x => `${x.t} ${hm(x.v)}`).join(', ')}"><div class="vc" style="height:${H}px">
     <div class="vc-y">${[0, max / 2, max].map(v => `<span style="bottom:${v / max * H}px">${String(v).replace('.', ',')}${NB}h</span>`).join('')}</div>
     <div class="vc-p">${[max / 2, max].map(v => `<i class="vc-g" style="bottom:${v / max * H}px"></i>`).join('')}
       ${data.map(x => `<div class="vc-s" tabindex="0" data-tip-v="${hm(x.v)}" data-tip-l="${esc(x.t)}">${x.v ? `<i class="${x.old ? 'old' : ''}" style="height:${Math.max(2, x.v / 60 / max * H)}px;background:var(--${c})">${all || x.v === top ? `<em>${hm(x.v)}</em>` : ''}</i>` : ''}</div>`).join('')}</div></div>
-    <div class="vc-x">${data.map(x => `<span>${x.l}</span>`).join('')}</div></div>`;
+    <div class="vc-x">${data.map(x => `<span class="${x.now ? 'now' : ''}">${x.l}</span>`).join('')}</div></div>`;
+}
+
+/* cardul din Azi: săptămâna asta pe scurt, cu aceleași cifre ca în analiză */
+function weekCard() {
+  const t = today(), mon = mondayOf(t), eu = S.scope === 'eu', R = analyze(mon, addDays(mon, 6)), series = seriesFor(), sum = o => series.reduce((s, g) => s + o[g], 0);
+  const val = o => (eu ? sum(o) : o.shared), v = val(R.tot), plan = Array.from({ length: 7 }, (_, k) => dayItems(addDays(mon, k))).flat()
+    .reduce((n, i) => (i.s == null || !(eu || i.shared) || (ui.an.noWork && i.e.cat === 'munca') ? n : n + +i.e.duration), 0);
+  if (!plan && !R.count) return '';
+  const days = R.wd.map((o, k) => ({ l: 'LMMJVSD'[k], t: cap(DAYS_LONG[(k + 1) % 7]), v: val(o), now: addDays(mon, k) === t }));
+  const stat = (b, l) => `<div><b>${b}</b><span>${l}</span></div>`, with_ = eu ? '' : ' împreună';
+  return `<section class="card"><div class="h2"><h2>Săptămâna asta</h2><button class="r" data-act="an-week">Analiza${ic('right', 16, 2)}</button></div>
+    <div class="lead"><b>${v ? dur(v) + (with_ || ' bifate') : plan ? 'Încă nimic bifat' + with_ : 'Nimic planificat' + with_}</b>${plan ? `<span>din ${dur(plan)} planificate${eu && ui.an.noWork ? ', fără muncă' : ''}</span>` : ''}</div>
+    ${plan ? `<div class="meter" role="img" aria-label="${Math.round(v / plan * 100)}% din timpul planificat"><i style="width:${Math.min(100, v / plan * 100)}%;background:var(--${eu ? me() : 'g'})"></i></div>` : ''}
+    ${v ? columns(days, eu ? me() : 'g', eu ? 'Timpul tău pe zile' : 'Timp împreună pe zile', 88) : ''}
+    ${R.count ? `<div class="stats three">${stat(hm(sum(R.tot)), 'timp făcut')}${stat(R.count, R.count === 1 ? 'activitate' : 'activități')}${stat(Math.round(R.done / R.due * 100) + '%', 'din plan până acum')}</div>` : ''}</section>`;
 }
 
 function viewAnaliza() {

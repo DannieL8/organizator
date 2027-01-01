@@ -42,11 +42,11 @@ const navRow = (act, lbl, { prev, next, now = '', pick = '' }) => `<div class="n
 const segHtml = (act, items, on, small = false, label = '') => `<div class="seg ${small ? 'small' : ''}" role="group" ${label ? `aria-label="${label}"` : ''}>${items.map(([v, l]) =>
   `<button class="${v === on ? 'on' : ''}" aria-pressed="${v === on}" data-act="${act}" data-v="${v}">${l}</button>`).join('')}</div>`;
 const backBtn = (to, lbl) => `<button class="back" data-act="tab" data-v="${to}">${ic('left', 20, 2.2)}${lbl}</button>`;
-const TAB_NAME = { azi: 'Azi', cal: 'Calendar', liste: 'Liste', munca: 'Muncă', ritm: 'Ritm', analiza: 'Analiză', setari: 'Setări' };
+const TAB_NAME = { biblia: 'Biblia', azi: 'Azi', cal: 'Calendar', liste: 'Liste', munca: 'Muncă', ritm: 'Ritm', analiza: 'Analiză', setari: 'Setări' };
 
 function renderHeader() {
   const top = $('#top'), t = ui.tab, h1 = (s, sub = '') => `<div><h1>${s}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
-  top.className = 'top' + (t === 'cal' ? ' cal stick' : t === 'analiza' || t === 'setari' ? ' stick' : '');
+  top.className = 'top' + (t === 'cal' ? ' cal stick' : ['analiza', 'setari', 'biblia'].includes(t) ? ' stick' : '');
   if (t === 'cal') {
     const d = pd(ui.date), y = d.getFullYear() === pd(today()).getFullYear() ? '' : ' ' + d.getFullYear();
     const name = y ? cap(mon3(ui.date)) + y : cap(MONTHS[d.getMonth()]);
@@ -57,9 +57,9 @@ function renderHeader() {
       : navRow('nav', `${cap(MONTHS[d.getMonth()])} ${d.getFullYear()}`, { prev: 'Luna dinainte', next: 'Luna următoare', now: ui.date.slice(0, 7) === today().slice(0, 7) ? '' : 'Azi' });
     top.innerHTML = `<div class="bar">${title}${segHtml('calmode', [['zi', 'Zi'], ['sapt', 'Săpt'], ['luna', 'Lună']], ui.cal, true, 'Cum vezi calendarul')}${scopeBtn(true)}</div>${below}${menuHtml()}`;
   } else if (t === 'analiza') {
-    top.innerHTML = `<div class="bar"><div>${backBtn('ritm', 'Ritm')}</div>${segHtml('anp', [['sapt', 'Săpt'], ['luna', 'Lună'], ['an', 'An']], ui.an.p, true, 'Perioada')}${scopeBtn(true)}</div>${menuHtml()}`;
-  } else if (t === 'setari') {
-    const b = ui.back && ui.back !== 'setari' ? ui.back : 'azi';
+    top.innerHTML = `<div class="bar"><div>${backBtn(ui.from, TAB_NAME[ui.from])}</div>${segHtml('anp', [['sapt', 'Săpt'], ['luna', 'Lună'], ['an', 'An']], ui.an.p, true, 'Perioada')}${scopeBtn(true)}</div>${menuHtml()}`;
+  } else if (t === 'setari' || t === 'biblia') {
+    const b = t === 'biblia' ? ui.from : ui.back && ui.back !== 'setari' ? ui.back : 'azi';
     top.innerHTML = `<div class="bar"><div>${backBtn(b, TAB_NAME[b])}</div></div>`;
   } else {
     const head = t === 'azi' ? h1(cap(DAYS_LONG[new Date().getDay()]), `${new Date().getDate()} ${MONTHS[new Date().getMonth()]}`) : h1(t === 'munca' ? 'Jurnal' : TAB_NAME[t]);
@@ -67,7 +67,7 @@ function renderHeader() {
   }
 }
 function renderTabs() {
-  const on = ui.tab === 'analiza' ? 'ritm' : ui.tab === 'setari' ? '' : ui.tab;
+  const on = ['analiza', 'biblia'].includes(ui.tab) ? ui.from : ui.tab === 'setari' ? '' : ui.tab;
   $('#tabs').innerHTML = `<div class="brand">${venn(38)}Organizator</div><div class="five">${['azi', 'cal', 'liste', 'munca', 'ritm'].map(k =>
     `<button class="${k === on ? 'on' : ''}" ${k === on ? 'aria-current="page"' : ''} data-act="tab" data-v="${k}">${ic(k, 23, 1.7)}<span>${TAB_NAME[k]}</span></button>`).join('')}</div>
     <button class="add" data-act="new" aria-label="Adaugă o activitate">${ic('plus', 26, 2.3)}<span>Adaugă</span></button>`;
@@ -81,7 +81,7 @@ function itemRow(i, { check = true, sub } = {}) {
   return `<div class="row ${on ? 'dim' : ''}">
     <span class="t ${i.s == null ? 'day' : ''}">${i.s == null ? 'Toată ziua' : fmtMin(i.s)}</span>
     <span class="w">${disc(whoOf(e))}<span class="sr">${esc(whoText(e))}</span></span>
-    <button class="grow" data-act="open" data-id="${e.id}" data-date="${i.date}"><b>${esc(e.title)}</b>${txt ? `<small>${txt}</small>` : ''}</button>
+    <button class="grow" data-act="open" data-id="${e.id}" data-date="${i.date}"><b>${esc(evTitle(e, i.date))}</b>${txt ? `<small>${txt}</small>` : ''}</button>
     ${check ? checkBtn(e, i.date) : ''}</div>`;
 }
 const dueText = d => { const n = dayNum(d) - dayNum(today());
@@ -103,7 +103,7 @@ function aziHero(d, now, slots) {
     const on = next.s <= now, w = whoOf(next.e);
     return `<button class="hero h-${w}" data-act="open" data-id="${next.e.id}" data-date="${d}">
       <span class="k"><span>${on ? 'Acum' : 'Urmează'}${next.shared ? ' împreună' : ''}</span><span>${on ? 'până la ' + fmtMin(next.end) : 'peste ' + dur(next.s - now)}</span></span>
-      <span class="n">${esc(next.e.title)}</span><span class="d">${timeRange(next)}</span></button>`;
+      <span class="n">${isBib(next.e) ? nb(evTitle(next.e, d)) : esc(next.e.title)}</span><span class="d">${timeRange(next)}</span></button>`;
   }
   const best = slots.slice().sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0];
   return best ? `<button class="hero open" data-act="new" data-date="${d}" data-time="${fmtMin(best[0])}" data-shared="1">
@@ -121,20 +121,21 @@ function viewAzi() {
     const [a, b] = cur ? [esc(cur.e.title), 'acum, până la ' + fmtMin(cur.end)] : ['Timp liber', nxt ? 'până la ' + fmtMin(nxt.s) : 'nimic mai târziu azi'];
     return `<div>${disc(p, 28)}<span><b>${a}</b><small>${b}</small></span></div>`;
   };
-  const isOn = i => checkState(i.e, d, checkFor(i.e)) === 'on', todo = its.filter(i => !isOn(i)), done = its.filter(isOn);
+  const isOn = i => checkState(i.e, d, checkFor(i.e)) === 'on', list = its.filter(i => !isBib(i.e)), todo = list.filter(i => !isOn(i)), done = list.filter(isOn);      // Biblia are cardul ei, imediat sub program
   const tasks = S.tasks.filter(t => !t.done && (t.who === me() || t.who === 'both') && (!t.due || t.due <= addDays(d, 2))).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
-  return `<div class="cols"><div>${hero}
-    <section><div class="h2"><h2>${eu ? 'Ziua ta' : 'Ziua voastră'}</h2><span class="r num">acum ${fmtMin(now)}</span></div>
+  return `<div class="cols cards"><div>${hero}
+    <section class="card"><div class="h2"><h2>Programul de azi</h2><span class="r num">acum ${fmtMin(now)}</span></div>
       <div class="lanes"><div class="who">${lanes.map(p => `<span>${esc(ini(p))}</span>`).join('')}</div>${ribbon(its, { h0, h1, lanes, free: slots, now })}${ribbonTicks(h0, h1)}</div>
       <div class="nowrow">${lanes.map(nowCell).join('')}</div>
       ${more.length ? `<div class="hint" style="margin-top:12px">${heroFree ? 'Și mai sunteți liberi amândoi' : 'Liberi amândoi'}</div><div class="frees">${more.map(([s, e]) =>
         `<button class="free" data-act="new" data-date="${d}" data-time="${fmtMin(s)}" data-shared="1" aria-label="Plănuiește ceva la ${fmtMin(s)}, ${dur(e - s)} liberi amândoi">${fmtMin(s)} – ${fmtMin(e)}${ic('plus', 18, 2.2)}</button>`).join('')}</div>` : ''}
-    </section></div><div>
-    <section><div class="h2"><h2>${todo.length || !its.length ? 'Mai e de făcut' : 'Totul e făcut pe azi'}</h2>${done.length ? `<button class="r" data-act="fold" data-v="done" aria-expanded="${!!ui.fold.done}">${plural(done.length, 'făcută', 'făcute')}${ic('down', 16, 2)}</button>` : ''}</div>
-      ${todo.length ? todo.map(i => itemRow(i)).join('') : its.length ? '' : '<div class="empty">Nimic programat azi. Apasă plusul ca să adaugi ceva.</div>'}
-      ${ui.fold.done ? done.map(i => itemRow(i)).join('') : ''}</section>
+      <div class="h2 mid"><h3>${todo.length || !list.length ? 'Mai e de făcut' : 'Totul e făcut pe azi'}</h3>${done.length ? `<button class="r" data-act="fold" data-v="done" aria-expanded="${!!ui.fold.done}">${plural(done.length, 'făcută', 'făcute')}${ic('down', 16, 2)}</button>` : ''}</div>
+      ${todo.length ? todo.map(i => itemRow(i)).join('') : list.length ? '' : '<div class="empty">Nimic programat azi. Apasă plusul ca să adaugi ceva.</div>'}
+      ${ui.fold.done ? done.map(i => itemRow(i)).join('') : ''}</section></div><div>
+    ${bibCard()}
+    ${weekCard()}
     ${wAziCard()}
-    ${tasks.length ? `<section><div class="h2"><h2>Din liste</h2><button class="r" data-act="tab" data-v="liste">Toate${ic('right', 16, 2)}</button></div>${tasks.slice(0, 5).map(taskRow).join('')}</section>` : ''}
+    ${tasks.length ? `<section class="card"><div class="h2"><h2>Din liste</h2><button class="r" data-act="tab" data-v="liste">Toate${ic('right', 16, 2)}</button></div>${tasks.slice(0, 5).map(taskRow).join('')}</section>` : ''}
     </div></div>`;
 }
 
@@ -162,10 +163,10 @@ function block(i, d, top, px, grid) {
   const short = h < (grid ? 44 : full ? 62 : 56), tiny = grid && h < 22, st = checkState(e, d, checkFor(e)), ck = !grid && d <= today() && (full || (!short && i.r - i.l > 40));
   const mini = !ck && st === 'on' && (full || !grid) ? ic('check', 14, 3) : '';
   const time = `${fmtMin(i.s)} – ${fmtMin(i.end)}`, steps = stepsText(e, d);
-  const title = esc(e.title) + (short && full && !grid ? `, ${fmtMin(i.s)}` : '');
+  const title = esc(evTitle(e, d)) + (short && full && !grid ? `, ${fmtMin(i.s)}` : '');
   const cls = ['blk', 'p-' + w, full ? 'full' : i.l >= 49.9 ? 'right' : '', short ? 'short' : h >= 64 ? 'wrap' : '', tiny ? 'tiny' : '', ck ? 'ck' : ''].join(' ');
   return `<div class="${cls}" style="top:${((i.s - top) * px).toFixed(1)}px;height:${h.toFixed(1)}px;left:${i.l}%;width:${i.r - i.l}%">
-    <button class="${tiny ? 'r-' : 't-'}${w}" data-act="open" data-id="${e.id}" data-date="${d}" title="${esc(e.title)}, ${time}" aria-label="${esc(e.title)}, ${time}, ${i.shared ? 'împreună' : esc(pname(e.who[0]))}">${tiny ? '' : `<b>${mini ? `<span class="mini">${mini}</span>` : ''}${title}</b>${short ? '' : `<small>${time}${steps && full && !grid ? ', ' + steps : ''}</small>`}`}</button>${ck ? checkBtn(e, d) : ''}</div>`;
+    <button class="${tiny ? 'r-' : 't-'}${w}" data-act="open" data-id="${e.id}" data-date="${d}" title="${esc(evTitle(e, d))}, ${time}" aria-label="${esc(evTitle(e, d))}, ${time}, ${i.shared ? 'împreună' : esc(pname(e.who[0]))}">${tiny ? '' : `<b>${mini ? `<span class="mini">${mini}</span>` : ''}${title}</b>${short ? '' : `<small>${time}${steps && full && !grid ? ', ' + steps : ''}</small>`}`}</button>${ck ? checkBtn(e, d) : ''}</div>`;
 }
 /* benzile, locurile libere comune și activitățile unei zile */
 function dayColumn(d, top, px, grid) {
@@ -221,7 +222,7 @@ function viewMonth() {
     if (k >= 28 && k % 7 === 0 && out) break;
     const its = standout(d);
     cells += `<button class="mc" data-act="selday" data-date="${d}" aria-label="${dayLabel(d, its)}" ${d === ui.date ? 'aria-current="date"' : ''}><span class="dn ${d === ui.date ? 'sel' : d === t ? 'today' : ''} ${out ? 'out' : ''}">${pd(d).getDate()}</span>${marks(its)}
-      <span class="tt">${its.slice(0, 3).map(i => `<i class="t-${whoOf(i.e)}">${esc(i.e.title)}</i>`).join('')}${its.length > 3 ? `<em>încă ${its.length - 3}</em>` : ''}</span></button>`;
+      <span class="tt">${its.slice(0, 3).map(i => `<i class="t-${whoOf(i.e)}">${esc(evTitle(i.e, d))}</i>`).join('')}${its.length > 3 ? `<em>încă ${its.length - 3}</em>` : ''}</span></button>`;
   }
   const its = standout(ui.date), m = togetherMin(its);
   return `<div class="mon" id="mon">${[1, 2, 3, 4, 5, 6, 0].map(w => `<span class="wd">${DAYS[w][0]}</span>`).join('')}${cells}</div>
@@ -261,6 +262,7 @@ function viewRitm() {
       ${rec.map(row).join('')}<div class="legend" style="border-top:1px solid var(--line)">${lg(`<i class="ok">${ic('check', 14, 3)}</i>`, 'făcut')}${lg('<i class="todo"></i>', 'urmează')}${lg('<i class="miss"></i>', 'nebifat')}${S.scope === 'eu' ? '' : lg(`<i class="half ha">${esc([...pname('a')][0].toUpperCase())}</i>`, `doar ${esc(pname('a'))}`)}</div></section>`
       : '<section><div class="empty">Nicio rutină aici încă. O rutină e orice activitate care se repetă: sala, cina, plata chiriei.</div></section>'}
     <button class="goto" data-act="new" data-routine="1">Rutină nouă${ic('plus', 20, 2)}</button>
+    <button class="goto" data-act="tab" data-v="biblia"><span>Biblia într-un an${bibOf(me()) ? `<small>${bibStats(me()).read} din ${zile(bibStats(me()).total)}</small>` : ''}</span>${ic('right', 18, 2)}</button>
     <button class="goto" data-act="tab" data-v="analiza">Vezi analiza${ic('right', 18, 2)}</button></div>`;
 }
 

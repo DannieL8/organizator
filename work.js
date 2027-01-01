@@ -193,7 +193,7 @@ function wAziCard() {
   if (!wMine().length) return '';
   const its = wDay(today()).filter(w => w.state === 'open' && w.type !== 'note'), late = wOverdue().length;
   if (!its.length && !late) return '';
-  return `<section><div class="h2"><h2>Din jurnal</h2><button class="r" data-act="w-go">Doar tu${ic('right', 16, 2)}</button></div>${its.map(w => wRow(w)).join('')}
+  return `<section class="card"><div class="h2"><h2>Din jurnal</h2><button class="r" data-act="w-go">Doar tu${ic('right', 16, 2)}</button></div>${its.map(w => wRow(w)).join('')}
     ${late ? `<button class="goto" data-act="w-go"><span>${late === 1 ? 'O sarcină rămasă' : `${late} sarcini rămase`} din zilele trecute</span>${ic('right', 18, 2)}</button>` : ''}</section>`;
 }
 
