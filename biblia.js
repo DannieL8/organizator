@@ -61,16 +61,39 @@ function bibDone(who, ticks) {
 const bibToday = (d, ps) => `<div class="bp">${nb(reading(d))}</div><div class="were">${ps.map(p => { const e = bibOf(p), on = bibRead(p, d);
   return `<button class="${on ? 'on' : ''}" data-act="done" data-id="${e.id}" data-date="${d}" data-p="${p}" aria-pressed="${on}">${disc(p, 32)}<span><b>${esc(pname(p))}</b><small>${on ? 'a citit' : 'la ' + e.time}</small></span>${on ? ic('check', 20, 2.4) : ''}</button>`; }).join('')}</div>`;
 
+/* pasajul scris mare: cartea pe un rând, capitolele uriașe dedesubt */
+function bibBig(d) {
+  const t = reading(d), [, book, ch] = t.match(/^(.*\D) (\d+(?:–\d+)?)$/) || [0, t, ''];
+  return `<div class="bigp"><span class="${book.length > 10 ? 'long' : ''}">${esc(book)}</span>${ch ? ` <b class="l${ch.length}">${ch}</b>` : ''}</div>`;
+}
+/* cartea deschisă: câte o pagină de om, care se umple cu culoarea lui după ce a citit */
+function bibBook(d, ps) {
+  const page = (p, flip) => { const on = bibRead(p, d);
+    return `<g ${flip ? 'transform="matrix(-1 0 0 1 128 0)"' : ''}><path class="pg ${on ? 'on' : ''}" data-p="${p}" style="--c:var(--${p})" d="M62 20C48 9 27 7 9 12a4 4 0 0 0-3 4v58a4 4 0 0 0 5 4c17-4 37-2 51 9z"/>
+      <path class="ln" d="M18 27c11-2 22-1 32 4M18 40c11-2 22-1 32 4M18 53c8-1 15-1 22 2"/></g>
+      <path class="ok" style="--c:var(--${p}-on)" d="${flip ? 'M84 46l8 8 15-17' : 'M21 46l8 8 15-17'}"/>`; };
+  return `<svg class="book" viewBox="0 0 128 92" aria-hidden="true">${page(ps[0])}${page(ps[ps.length - 1], true)}</svg>`;
+}
+
+/* planul pe care îl mai am de bifat azi; cât e aici, are cardul lui mare și nu se repetă în listă */
+function bibDue(d) {
+  const e = bibOf(me());
+  return e && d >= e.start && !bibRead(me(), d) && (S.scope !== 'comune' || e.who.length === 2) ? e : null;
+}
 function bibCard() {
-  const d = today(), evs = bibEvs();
-  if (!evs.length) return S.bibHide ? '' : `<section class="card"><div class="h2"><h2>Biblia într-un an</h2><button class="ib mut" data-act="bib-hide" aria-label="Ascunde cardul">${ic('x', 18, 2)}</button></div>
-    <div class="bp">${reading(d)}</div><p class="hint">Câteva capitole pe zi, puse în calendar la ora aleasă de voi, cu mementou și bifă pentru fiecare.</p>
-    <button class="btn wide" style="margin-top:12px" data-act="bib-new">Alege ora</button></section>`;
-  const ps = lanesNow().filter(p => { const e = bibOf(p); return e && d >= e.start && (S.scope !== 'comune' || e.who.length === 2); });
-  if (!ps.length) return '';
-  const left = ps.includes(me()) ? bibStats(me()).left.length : 0;
-  return `<section class="card"><div class="h2"><h2>Biblia într-un an</h2><button class="r" data-act="tab" data-v="biblia">Ziua ${yearDay(d)} din ${yearLen()}${ic('right', 16, 2)}</button></div>${bibToday(d, ps)}
-    ${left ? `<button class="txt" data-act="tab" data-v="biblia">Ai de recuperat ${zile(left)}${ic('right', 16, 2)}</button>` : ''}</section>`;
+  const d = today(), e = bibDue(d), o = other();
+  if (!bibEvs().length) return S.bibHide ? '' : `<section class="card bib"><div class="h2"><h2>Biblia într-un an</h2><button class="ib mut" data-act="bib-hide" aria-label="Ascunde cardul">${ic('x', 18, 2)}</button></div>
+    <div class="bigrow">${bibBig(d)}${bibBook(d, ['a', 'b'])}</div><p class="hint">Câteva capitole pe zi, puse în calendar la ora aleasă de voi, cu mementou și bifă pentru fiecare.</p>
+    <button class="btn wide jumbo" data-act="bib-new">Alege ora</button></section>`;
+  if (!e) return '';
+  const duo = S.scope !== 'eu' && bibOf(o), his = duo && bibRead(o, d), s = toMin(e.time), n = nowMin(), left = bibStats(me()).left.length;
+  const when = n >= s && n < s + +e.duration ? `acum, până la ${fmtMin(s + +e.duration)}` : `la ${e.time}`;
+  return `<div class="fade" id="bibcard"><section class="card bib"><div class="h2"><h2>De citit azi</h2><button class="r" data-act="tab" data-v="biblia">Ziua ${yearDay(d)} din ${yearLen()}${ic('right', 16, 2)}</button></div>
+    <div class="bigrow">${bibBig(d)}${bibBook(d, duo ? ['a', 'b'] : [me()])}</div>
+    <p class="hint">${his ? `${esc(pname(o))} a citit deja` : cap(e.who.length === 2 ? `împreună, ${when}` : when)}</p>
+    <button class="btn wide jumbo" data-act="bib-read">${ic('check', 24, 2.6)}Am citit</button>
+    ${duo && e.who.length === 2 && !his ? `<button class="btn soft wide" data-act="bib-read" data-p="all">Am citit amândoi</button>` : ''}
+    ${left ? `<button class="txt" data-act="tab" data-v="biblia">Ai de recuperat ${zile(left)}${ic('right', 16, 2)}</button>` : ''}</section></div>`;
 }
 
 function viewBiblia() {
@@ -135,6 +158,19 @@ const BIB_ACT = {
   'bib-del': d => {
     if (!confirm('Oprești planul? Se șterg din calendar și toate bifele lui.')) return false;
     S.events = S.events.filter(e => e.id !== d.id); S.bibHide = true; save(); closeSheet();
+  },
+  /* bifa de pe cardul mare: pagina se umple, cardul se strânge și dispare până mâine */
+  'bib-read': (d, el) => {
+    const t = today(), e = bibDue(t), box = el.closest('#bibcard'); if (!e || box.classList.contains('out')) return false;
+    const was = doneBy(e, t), add = (d.p === 'all' ? e.who : [me()]).filter(p => !was.includes(p)), id = e.id, keys = el.matches(':focus-visible');
+    setDone(e, t, [...was, ...add]); save();
+    add.forEach(p => box.querySelectorAll(`.pg[data-p="${p}"]`).forEach(x => x.classList.add('on')));
+    el.innerHTML = `${ic('check', 24, 2.6)}Citit`;
+    box.style.height = box.offsetHeight + 'px'; box.classList.add('out');
+    setTimeout(() => { box.style.height = '0px'; box.classList.add('gone'); }, 650);
+    setTimeout(render, calm.matches ? 650 : 1050);
+    toast(`${reading(t)}, citit`, () => { const x = findEv(id); if (x) { setDone(x, t, doneBy(x, t).filter(p => !add.includes(p))); save(); } }, keys);
+    return false;
   },
   'bib-all': () => {
     const e = bibOf(me()), left = bibStats(me()).left;

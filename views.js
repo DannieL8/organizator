@@ -76,14 +76,16 @@ function renderTabs() {
 /* ---------------- rânduri ---------------- */
 const stepsText = (e, d) => (e.steps.length ? ((e.stepsDone[d] || []).length ? `${e.stepsDone[d].length} din ${plural(e.steps.length, 'pas', 'pași')}` : plural(e.steps.length, 'pas', 'pași')) : '');
 function itemRow(i, { check = true, sub } = {}) {
-  const e = i.e, on = checkState(e, i.date, checkFor(e)) === 'on';
+  const e = i.e, p = listFor(e), on = checkState(e, i.date, p) === 'on';
   const txt = sub ?? [i.s == null ? '' : dur(+e.duration), stepsText(e, i.date)].filter(Boolean).join(', ');
   return `<div class="row ${on ? 'dim' : ''}">
     <span class="t ${i.s == null ? 'day' : ''}">${i.s == null ? 'Toată ziua' : fmtMin(i.s)}</span>
     <span class="w">${disc(whoOf(e))}<span class="sr">${esc(whoText(e))}</span></span>
     <button class="grow" data-act="open" data-id="${e.id}" data-date="${i.date}"><b>${esc(evTitle(e, i.date))}</b>${txt ? `<small>${txt}</small>` : ''}</button>
-    ${check ? checkBtn(e, i.date) : ''}</div>`;
+    ${check ? checkBtn(e, i.date, p) : ''}</div>`;
 }
+/* în liste, Biblia se bifează doar pentru mine: fiecare citește pe rândul lui */
+const listFor = e => (isBib(e) && e.who.includes(me()) ? me() : checkFor(e));
 const dueText = d => { const n = dayNum(d) - dayNum(today());
   return n === 0 ? 'Azi' : n === 1 ? 'Mâine' : n === -1 ? 'De ieri' : n < 0 ? `Întârziată de ${-n} zile` : cap(longDate(d)); };
 function taskRow(t) {
@@ -98,12 +100,12 @@ const fold = (key, lbl, extra = '') => `<button class="txt ${extra}" data-act="f
 /* ---------------- azi ---------------- */
 function aziHero(d, now, slots) {
   const eu = S.scope === 'eu';
-  const next = dayItems(d, 'noi').find(i => i.s != null && i.end > now && (eu ? i.e.who.includes(me()) : i.shared) && checkState(i.e, d, 'all') !== 'on');
+  const next = dayItems(d, 'noi').find(i => i.s != null && i.end > now && (eu ? i.e.who.includes(me()) : i.shared) && !isBib(i.e) && checkState(i.e, d, 'all') !== 'on');      // Biblia are cardul ei
   if (next) {
     const on = next.s <= now, w = whoOf(next.e);
     return `<button class="hero h-${w}" data-act="open" data-id="${next.e.id}" data-date="${d}">
       <span class="k"><span>${on ? 'Acum' : 'Urmează'}${next.shared ? ' împreună' : ''}</span><span>${on ? 'până la ' + fmtMin(next.end) : 'peste ' + dur(next.s - now)}</span></span>
-      <span class="n">${isBib(next.e) ? nb(evTitle(next.e, d)) : esc(next.e.title)}</span><span class="d">${timeRange(next)}</span></button>`;
+      <span class="n">${esc(next.e.title)}</span><span class="d">${timeRange(next)}</span></button>`;
   }
   const best = slots.slice().sort((p, q) => (q[1] - q[0]) - (p[1] - p[0]))[0];
   return best ? `<button class="hero open" data-act="new" data-date="${d}" data-time="${fmtMin(best[0])}" data-shared="1">
@@ -121,9 +123,9 @@ function viewAzi() {
     const [a, b] = cur ? [esc(cur.e.title), 'acum, până la ' + fmtMin(cur.end)] : ['Timp liber', nxt ? 'până la ' + fmtMin(nxt.s) : 'nimic mai târziu azi'];
     return `<div>${disc(p, 28)}<span><b>${a}</b><small>${b}</small></span></div>`;
   };
-  const isOn = i => checkState(i.e, d, checkFor(i.e)) === 'on', list = its.filter(i => !isBib(i.e)), todo = list.filter(i => !isOn(i)), done = list.filter(isOn);      // Biblia are cardul ei, imediat sub program
+  const bib = bibDue(d), isOn = i => checkState(i.e, d, listFor(i.e)) === 'on', list = its.filter(i => i.e !== bib), todo = list.filter(i => !isOn(i)), done = list.filter(isOn);      // cât are cardul ei, Biblia nu se repetă în listă
   const tasks = S.tasks.filter(t => !t.done && (t.who === me() || t.who === 'both') && (!t.due || t.due <= addDays(d, 2))).sort((a, b) => (a.due || '9').localeCompare(b.due || '9'));
-  return `<div class="cols cards"><div>${hero}
+  return `<div class="cols cards"><div>${hero}${bibCard()}
     <section class="card"><div class="h2"><h2>Programul de azi</h2><span class="r num">acum ${fmtMin(now)}</span></div>
       <div class="lanes"><div class="who">${lanes.map(p => `<span>${esc(ini(p))}</span>`).join('')}</div>${ribbon(its, { h0, h1, lanes, free: slots, now })}${ribbonTicks(h0, h1)}</div>
       <div class="nowrow">${lanes.map(nowCell).join('')}</div>
@@ -132,7 +134,6 @@ function viewAzi() {
       <div class="h2 mid"><h3>${todo.length || !list.length ? 'Mai e de făcut' : 'Totul e făcut pe azi'}</h3>${done.length ? `<button class="r" data-act="fold" data-v="done" aria-expanded="${!!ui.fold.done}">${plural(done.length, 'făcută', 'făcute')}${ic('down', 16, 2)}</button>` : ''}</div>
       ${todo.length ? todo.map(i => itemRow(i)).join('') : list.length ? '' : '<div class="empty">Nimic programat azi. Apasă plusul ca să adaugi ceva.</div>'}
       ${ui.fold.done ? done.map(i => itemRow(i)).join('') : ''}</section></div><div>
-    ${bibCard()}
     ${weekCard()}
     ${wAziCard()}
     ${tasks.length ? `<section class="card"><div class="h2"><h2>Din liste</h2><button class="r" data-act="tab" data-v="liste">Toate${ic('right', 16, 2)}</button></div>${tasks.slice(0, 5).map(taskRow).join('')}</section>` : ''}

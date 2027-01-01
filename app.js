@@ -239,6 +239,15 @@ const sheet = $('#sheet');
 function openSheet(html) { $('#sheetBody').innerHTML = `<div class="sheet">${html}</div>`; if (!sheet.open) { sheet.showModal(); sheet.focus(); } sheet.scrollTop = 0; }      // focus pe foaie: altfel Safari încercuiește primul buton
 function closeSheet() { sheet.close(); }
 sheet.addEventListener('click', ev => { if (ev.target === sheet) closeSheet(); });
+/* mesaj scurt deasupra barei, cu „Anulează” pentru o atingere din greșeală */
+let toastT, toastUndo = null;
+function toast(text, undo, focus) {
+  const el = $('#toast'); clearTimeout(toastT); toastUndo = undo;
+  el.innerHTML = `<span>${esc(text)}</span><button data-act="undo">Anulează</button>`; el.classList.add('on');
+  if (focus) el.querySelector('button').focus();
+  toastT = setTimeout(hideToast, 7000);
+}
+function hideToast() { clearTimeout(toastT); toastUndo = null; const el = $('#toast'); el.classList.remove('on'); el.innerHTML = ''; }
 const sheetBar = (title, left = '') => `<div class="sbar">${left || `<b>${title}</b>`}<button type="button" class="ib" data-act="close" aria-label="Închide">${ic('x', 22, 2)}</button></div>`;
 
 function showDetail(id, date) {
@@ -421,6 +430,7 @@ function settle(el) {
 const ACT = {
   ...WORK_ACT,
   ...BIB_ACT,
+  undo: () => { const f = toastUndo; hideToast(); f?.(); },
   menu: () => { ui.menu = !ui.menu; renderHeader(); if (ui.menu) $('#menu button')?.focus({ preventScroll: true }); return false; },
   fold: d => { ui.fold[d.v] = !ui.fold[d.v]; },
   tab: d => {
